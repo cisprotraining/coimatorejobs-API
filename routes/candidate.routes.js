@@ -58,6 +58,7 @@ candidateRouter.get('/applications/:applicationId/status', authenticate, authori
 
 // Get applied jobs dashboard
 candidateRouter.get('/applied-jobs/get', authenticate, authorize(['candidate']), candidateController.getAppliedJobs);
+candidateRouter.get('/applied-jobs/:applicationId/resume/download', authenticate, authorize(['candidate']), candidateController.downloadAppliedJobResume);
 
 // Confirm joining after employer selects an application
 candidateRouter.put('/applied-jobs/:applicationId/confirm-joining', authenticate, authorize(['candidate']), candidateController.confirmSelectedJobJoining);
@@ -89,6 +90,7 @@ candidateRouter.delete('/resumes/delete/:id', authenticate, authorize(['candidat
 
 // Generate PDF CV
 candidateRouter.get('/resumes/:id/generate-pdf', authenticate, authorize(['candidate']), candidateResumeController.generatePDF);
+candidateRouter.get('/resumes/:id/preview', authenticate, authorize(['candidate']), candidateResumeController.previewResume);
 
 // Cover letters
 candidateRouter.post('/cover-letters/create', authenticate, authorize(['candidate']), candidateCoverLetterController.createCoverLetter);
@@ -103,6 +105,7 @@ candidateRouter.post('/cvs/upload', authenticate, authorize(['candidate']), cvUp
 
 // List CVs
 candidateRouter.get('/cvs/list', authenticate, authorize(['candidate']), candidateCvController.listCvs);
+candidateRouter.get('/cvs/:id/download', authenticate, authorize(['candidate']), candidateCvController.downloadCv);
 
 // Delete CV
 candidateRouter.delete('/cvs/delete/:id', authenticate, authorize(['candidate']), candidateCvController.deleteCv);

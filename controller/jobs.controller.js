@@ -2345,11 +2345,28 @@ jobsController.updateJobPost = async (req, res, next) => {
     // detected below and withdrawn from Google.
     const wasPubliclyIndexable = isPubliclyIndexable(jobPost);
 
+    // A future deadline renews an expired post without losing its applications.
+    const renewExpiredJob = Boolean(updateData.applicationDeadline &&
+      jobPost.applicationDeadline && new Date(jobPost.applicationDeadline) < new Date() &&
+      new Date(updateData.applicationDeadline) > new Date());
+    if (renewExpiredJob) {
+      updateData.status = 'Published';
+      updateData.createdAt = new Date();
+      updateData.closedByRole = null;
+      updateData.closedBy = null;
+      updateData.closedAt = null;
+    }
+
     // Update job post
     const updatedJobPost = await JobPost.findByIdAndUpdate(
       jobPostId,
       { $set: updateData },
-      { new: true, runValidators: true }
+      {
+        new: true,
+        runValidators: true,
+        overwriteImmutable: renewExpiredJob,
+        ...(renewExpiredJob ? { timestamps: { createdAt: false } } : {}),
+      }
     ).populate('functionalAreas role industry skills companyProfile').select('-__v -applicantCount');
     await ensureJobId(updatedJobPost);
 
@@ -2481,9 +2498,6 @@ jobsController.deleteJobPost = async (req, res, next) => {
     const isPoster = jobPost.postedBy.toString() === userId.toString();
     const isAdmin = ['hr-admin', 'superadmin'].includes(userRole);
 
-    if (userRole === 'employer') {
-      throw new ForbiddenError('Employers cannot delete job posts. Please close the job post instead.');
-    }
 
     if (!isOwner && !isPoster && !isAdmin) {
       throw new ForbiddenError('You do not have permission to modify this job post');

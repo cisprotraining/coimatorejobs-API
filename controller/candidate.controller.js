@@ -17,7 +17,8 @@ import { createNotification, notificationPresets } from '../utils/notificationHe
 import { sendPushToUsers } from '../utils/fcm.js';
 import { SUPERADMIN_EMAIL, THROTTLING_RETRY_DELAY_BASE } from "../config/env.js";
 import { getPrivateFileUrl } from "../utils/s3SignedUrl.js";
-import { DeleteObjectCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
+import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
+import { pipeline } from 'node:stream/promises';
 import { s3 } from "../config/aws-s3.js";
 import {
   buildEmployerResumeDownloadQuota,
@@ -1609,6 +1610,39 @@ candidateController.getAppliedJobs = async (req, res, next) => {
       appliedJobs,
     });
   } catch (error) {
+    next(error);
+  }
+};
+
+// Stream the submitted resume through the authenticated API so private S3 files
+// do not depend on browser cross-origin permissions or expired signed URLs.
+candidateController.downloadAppliedJobResume = async (req, res, next) => {
+  try {
+    const { applicationId } = req.params;
+    if (!mongoose.isValidObjectId(applicationId)) throw new BadRequestError('Invalid application');
+    const application = await JobApply.findOne({
+      _id: applicationId,
+      candidate: req.user.id,
+    }).select('resume');
+    if (!application) throw new NotFoundError('Application not found');
+    if (!application.resume) throw new NotFoundError('Resume unavailable');
+
+    const key = await resolveExistingResumeKey(application.resume);
+    if (!key) throw new NotFoundError('Resume file not found in storage');
+    const file = await s3.send(new GetObjectCommand({
+      Bucket: process.env.AWS_S3_BUCKET,
+      Key: key,
+    }));
+    if (!file.Body) throw new NotFoundError('Resume file unavailable');
+    const filename = path.posix.basename(key).replace(/[^a-zA-Z0-9._-]/g, '_') || 'resume.pdf';
+    res.setHeader('Content-Type', file.ContentType || 'application/octet-stream');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    if (file.ContentLength != null) res.setHeader('Content-Length', file.ContentLength);
+    await pipeline(file.Body, res);
+  } catch (error) {
+    if (res.headersSent) { res.destroy(error); return; }
     next(error);
   }
 };

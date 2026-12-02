@@ -442,6 +442,17 @@ candidateResumeController.deleteResume = async (req, res, next) => {
  * @param {Object} res - Response object (sends PDF file)
  * @param {Function} next - Next middleware function
  */
+candidateResumeController.previewResume = async (req, res, next) => {
+    try {
+        const resume = await CandidateResume.findById(req.params.id);
+        if (!resume || String(resume.candidate) !== String(req.user.id)) {
+            throw new NotFoundError('Resume not found or not yours');
+        }
+        res.setHeader('Cache-Control', 'private, no-store');
+        return res.json({ success: true, html: generateHTMLTemplate(resume) });
+    } catch (error) { next(error); }
+};
+
 candidateResumeController.generatePDF = async (req, res, next) => {
     let browser;
     try {

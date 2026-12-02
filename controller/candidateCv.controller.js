@@ -3,11 +3,35 @@ import CandidateCv from '../models/candidateCv.model.js';
 import { BadRequestError, NotFoundError } from '../utils/errors.js';
 import path from 'path';
 import fs from 'fs';
-import { HeadObjectCommand } from "@aws-sdk/client-s3";
+import { GetObjectCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
+import mongoose from 'mongoose';
+import { pipeline } from 'node:stream/promises';
 import { s3 } from "../config/aws-s3.js";
 import { getPrivateFileUrl } from "../utils/s3SignedUrl.js";
 
 const candidateCvController = {};
+
+candidateCvController.downloadCv = async (req, res, next) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) throw new BadRequestError('Invalid CV');
+    const cv = await CandidateCv.findOne({ _id: req.params.id, candidate: req.user.id });
+    if (!cv) throw new NotFoundError('CV not found or not yours');
+    const key = await resolveExistingCvKey(cv.file);
+    if (!key) throw new NotFoundError('CV file not found in storage');
+    const file = await s3.send(new GetObjectCommand({ Bucket: process.env.AWS_S3_BUCKET, Key: key }));
+    if (!file.Body) throw new NotFoundError('CV file unavailable');
+    const filename = (cv.originalName || path.posix.basename(key)).replace(/[^a-zA-Z0-9._-]/g, '_');
+    res.setHeader('Content-Type', file.ContentType || 'application/octet-stream');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    if (file.ContentLength != null) res.setHeader('Content-Length', file.ContentLength);
+    await pipeline(file.Body, res);
+  } catch (error) {
+    if (res.headersSent) { res.destroy(error); return; }
+    next(error);
+  }
+};
 
 const buildCvKeyCandidates = (fileValue) => {
   if (!fileValue || typeof fileValue !== "string") return [];
