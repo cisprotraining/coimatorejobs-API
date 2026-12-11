@@ -55,6 +55,7 @@ import authController from '../controller/auth.controller.js';
 // ===========================================================================
 
 const SITE = 'https://coimbatorejobs.in';
+// objectId operation.
 const objectId = (suffix) => `64b7f0c2a1b2c3d4e5f6${suffix}`;
 
 const EMPLOYER_ID = objectId('0001');
@@ -71,11 +72,15 @@ const CANDIDATE_PROFILE_ID = objectId('000b');
 const SKILL_ID = objectId('000c');
 
 const DAY_MS = 86400000;
+// inDays operation.
 const inDays = (days) => new Date(Date.now() + days * DAY_MS);
+// isoDate operation.
 const isoDate = (date) => date.toISOString().slice(0, 10);
 
+// slugFor operation.
 const slugFor = (title) =>
   `${String(title).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')}-jobs-in-coimbatore-acme-tools`;
+// urlFor operation.
 const urlFor = (title) => `${SITE}/job/${slugFor(title)}`;
 const JOB_TITLE = 'Test Engineer';
 const JOB_URL = urlFor(JOB_TITLE);
@@ -84,6 +89,7 @@ const employer = { id: EMPLOYER_ID, role: 'employer', email: 'employer@example.i
 const superadmin = { id: ADMIN_ID, role: 'superadmin', email: 'admin@example.invalid' };
 const candidate = { id: CANDIDATE_ID, role: 'candidate' };
 
+// DB_FAILURE operation.
 const DB_FAILURE = () => new Error('simulated database write failure');
 
 /** Ordered trace of persisted writes and Google notifications. */
@@ -91,7 +97,9 @@ let events = [];
 /** Every notification the controllers handed to the indexing service. */
 let google = [];
 
+// notified operation.
 const notified = (type) => google.filter((entry) => entry.type === type);
+// firstGoogleEvent operation.
 const firstGoogleEvent = () => events.findIndex((event) => event.startsWith('google:'));
 
 /**
@@ -99,11 +107,13 @@ const firstGoogleEvent = () => events.findIndex((event) => event.startsWith('goo
  * resolves `value` (or rejects when `value` is an Error). `onResolved` runs only
  * for a successful result — use it to record that a write persisted.
  */
+// query operation.
 const query = (value, onResolved) => {
   const chain = {};
   for (const method of ['populate', 'select', 'sort', 'lean', 'session', 'limit', 'skip']) {
     chain[method] = () => chain;
   }
+  // chain then operation handler.
   chain.then = (resolve, reject) => {
     if (value instanceof Error) return Promise.reject(value).then(resolve, reject);
     onResolved?.();
@@ -112,12 +122,15 @@ const query = (value, onResolved) => {
   return chain;
 };
 
+// makeRes operation.
 const makeRes = () => {
   const res = { statusCode: null, body: null };
+  // res status operation handler.
   res.status = (code) => {
     res.statusCode = code;
     return res;
   };
+  // res json operation handler.
   res.json = (payload) => {
     res.body = payload;
     return res;
@@ -126,6 +139,7 @@ const makeRes = () => {
 };
 
 /** Lets fire-and-forget notifications (including audit-trail lookups) settle. */
+// flush operation.
 const flush = async () => {
   for (let i = 0; i < 5; i += 1) {
     await new Promise((resolve) => setImmediate(resolve));
@@ -133,6 +147,7 @@ const flush = async () => {
 };
 
 /** Runs a controller handler; resolves with the response and any error passed to next(). */
+// run operation.
 const run = async (handler, req) => {
   const res = makeRes();
   let error = null;
@@ -181,6 +196,7 @@ afterEach(() => {
  * The admin-alert and employer-email lookups return nobody, so no email or push
  * branch runs.
  */
+// stubJobCreation operation.
 const stubJobCreation = ({ failSaveFor = [] } = {}) => {
   const saved = [];
   const company = { _id: COMPANY_ID, employer: EMPLOYER_ID, status: 'approved', companyName: 'Acme Tools' };
@@ -220,6 +236,7 @@ const stubJobCreation = ({ failSaveFor = [] } = {}) => {
   return saved;
 };
 
+// createBody operation.
 const createBody = (overrides = {}) => ({
   title: JOB_TITLE,
   description: 'Build and test things.',
@@ -239,6 +256,7 @@ const createBody = (overrides = {}) => ({
   ...overrides,
 });
 
+// createJob operation.
 const createJob = (user, overrides) =>
   run(jobsController.createJobPost, { user, body: createBody(overrides) });
 
@@ -388,6 +406,7 @@ const BULK_COLUMNS = [
   ['jobStatus', 'Job Status'],
 ];
 
+// bulkRow operation.
 const bulkRow = (overrides = {}) => ({
   industry: 'Information Technology',
   functionalAreas: 'Software Development',
@@ -417,8 +436,10 @@ const bulkRow = (overrides = {}) => ({
   ...overrides,
 });
 
+// csvCell operation.
 const csvCell = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`;
 
+// bulkFile operation.
 const bulkFile = (rows) => ({
   originalname: 'bulk-jobs.csv',
   buffer: Buffer.from(
@@ -431,6 +452,7 @@ const bulkFile = (rows) => ({
   ),
 });
 
+// bulkUpload operation.
 const bulkUpload = (user, rows, body = {}) =>
   run(jobsController.bulkUploadJobPosts, { user, body, file: bulkFile(rows) });
 
@@ -448,6 +470,7 @@ test('bulk (employer): each saved live Published row sends one URL_UPDATED, afte
     titles.map((title) => ({ url: urlFor(title), type: 'URL_UPDATED', source: 'bulk-upload' }))
   );
 
+  // lastSave operation.
   const lastSave = events.map((event, index) => (event.startsWith('db:save') ? index : -1)).reduce((a, b) => Math.max(a, b));
   assert.ok(lastSave < firstGoogleEvent(), 'Google is told only after every row has been written');
 });
@@ -519,6 +542,7 @@ test('bulk (admin): admin uploads are pending Drafts and are never announced', a
 
 test('bulk: URL_UPDATED is capped per upload to protect the Indexing API quota', async () => {
   stubJobCreation();
+  // rows operation.
   const rows = Array.from({ length: 101 }, (_, index) => bulkRow({ title: `Bulk Quota Engineer ${index + 1}` }));
   const { res } = await bulkUpload(employer, rows);
 
@@ -535,6 +559,7 @@ test('bulk: URL_UPDATED is capped per upload to protect the Indexing API quota',
 // C. Admin-post approval
 // ===========================================================================
 
+// adminPostedJob operation.
 const adminPostedJob = (overrides = {}) => ({
   _id: JOB_ID,
   jobId: 'JOB-12345678',
@@ -548,6 +573,7 @@ const adminPostedJob = (overrides = {}) => ({
   ...overrides,
 });
 
+// respondToApproval operation.
 const respondToApproval = (job, action, { failUpdate = false } = {}) => {
   mock.method(JobPost, 'findById', () => query(job));
   mock.method(JobPost, 'findByIdAndUpdate', (jobId, update) => query(
@@ -613,6 +639,7 @@ test('approval: a failed database update sends nothing', async () => {
 // D. Existing lifecycle flows (regression)
 // ===========================================================================
 
+// existingJob operation.
 const existingJob = (overrides = {}) => ({
   _id: JOB_ID,
   jobId: 'JOB-12345678',
@@ -626,6 +653,7 @@ const existingJob = (overrides = {}) => ({
   ...overrides,
 });
 
+// updateJob operation.
 const updateJob = (job, body, { failUpdate = false } = {}) => {
   mock.method(JobPost, 'findById', () => query(job));
   mock.method(JobPost, 'findByIdAndUpdate', (jobId, update) => query(
@@ -686,6 +714,7 @@ test('update: expired -> reopened -> expired again sends URL_UPDATED, then URL_D
       events.push('db:update');
     });
   });
+  // edit operation.
   const edit = (body) => run(jobsController.updateJobPost, { user: employer, params: { id: JOB_ID }, body });
 
   await edit({ applicationDeadline: inDays(30).toISOString() });
@@ -719,6 +748,7 @@ test('update: a failed database update sends nothing', async () => {
   assert.equal(google.length, 0);
 });
 
+// deleteJob operation.
 const deleteJob = (job, { failDelete = false } = {}) => {
   mock.method(JobPost, 'findById', () => query(job));
   mock.method(JobPost, 'findByIdAndDelete', () => query(failDelete ? DB_FAILURE() : job, () => events.push('db:delete')));
@@ -755,10 +785,12 @@ test('delete: a failed delete sends nothing', async () => {
 });
 
 /** A job document whose save() records the write (or fails on request). */
+// jobDocument operation.
 const jobDocument = (fields, { failSave = false } = {}) => ({
   ...existingJob(fields),
   positions: { total: 5, remaining: 5 },
   companyProfile: { companyName: 'Acme Tools' },
+  // save operation.
   async save() {
     if (failSave) throw DB_FAILURE();
     events.push('db:save');
@@ -770,6 +802,7 @@ const jobDocument = (fields, { failSave = false } = {}) => ({
 // Halting there keeps every email and push branch out of these tests.
 const HALT = new Error('halted after the indexing hook');
 
+// applyToJob operation.
 const applyToJob = (job) => {
   mock.method(User, 'findById', () => query({
     _id: CANDIDATE_ID, role: 'candidate', name: 'Test Candidate', email: 'candidate@example.invalid',
@@ -820,6 +853,7 @@ test('auto-close: a failed job save sends nothing', async () => {
   assert.equal(google.length, 0);
 });
 
+// withdrawApplication operation.
 const withdrawApplication = (job) => {
   mock.method(JobApply, 'findById', async () => ({
     _id: APPLICATION_ID,
@@ -868,12 +902,15 @@ test('auto-reopen: a failed job save sends nothing', async () => {
   assert.equal(google.length, 0);
 });
 
+// deleteEmployerAccount operation.
 const deleteEmployerAccount = (jobs, { failJobDelete = false } = {}) => {
   const session = {
     startTransaction() {},
+    // commitTransaction operation.
     async commitTransaction() {
       events.push('db:commit');
     },
+    // abortTransaction operation.
     async abortTransaction() {
       events.push('db:abort');
     },
@@ -903,6 +940,7 @@ const deleteEmployerAccount = (jobs, { failJobDelete = false } = {}) => {
   return run(authController.deleteUserProfile, { user: superadmin, params: { id: EMPLOYER_ID } });
 };
 
+// accountJob operation.
 const accountJob = (title, overrides = {}) => ({
   _id: objectId(String(title.length).padStart(4, '0')),
   slug: slugFor(title),

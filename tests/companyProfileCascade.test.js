@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deleteCompanyProfileRelatedData } from '../utils/companyProfileCascade.js';
 
+// createModel operation.
 function createModel(distinctResult = []) {
   const calls = [];
   return {

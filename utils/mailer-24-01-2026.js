@@ -87,6 +87,7 @@ transporter.verify((error) => {
  * BASE EMAIL SENDER (DO NOT CHANGE UI)
  * ---------------------------------------------------
  */
+// sendMail operation.
 const sendMail = async ({ to, subject, html }) => {
   return transporter.sendMail({
     from: process.env.MAIL_FROM,

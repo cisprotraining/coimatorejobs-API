@@ -1,57 +1,68 @@
-import PaymentPlan from '../models/paymentPlan.model.js';
-import PaymentTransaction from '../models/paymentTransaction.model.js';
-import User from '../models/user.model.js';
-import JobPost from '../models/jobs.model.js';
-import ResumeAlert from '../models/resumeAlert.model.js';
-import ResumeDownloadLog from '../models/resumeDownloadLog.model.js';
-import EmployerResumeDownloadLog from '../models/employerResumeDownloadLog.model.js';
-import puppeteer from 'puppeteer';
-import fs from 'fs';
-import path from 'path';
-import { resolveEmployerPlan } from '../utils/employerPlanAccess.js';
+// Payment plans, Razorpay transactions, receipts, and employer limits
+import PaymentPlan from "../models/paymentPlan.model.js";
+import PaymentTransaction from "../models/paymentTransaction.model.js";
+import User from "../models/user.model.js";
+import JobPost from "../models/jobs.model.js";
+import ResumeAlert from "../models/resumeAlert.model.js";
+import ResumeDownloadLog from "../models/resumeDownloadLog.model.js";
+import EmployerResumeDownloadLog from "../models/employerResumeDownloadLog.model.js";
+import puppeteer from "puppeteer";
+import fs from "fs";
+import path from "path";
+import { resolveEmployerPlan } from "../utils/employerPlanAccess.js";
 import {
   createRazorpayOrder,
   getRazorpayPublicConfig,
   verifyRazorpayPaymentSignature,
-} from '../utils/razorpay.js';
-import { RAZORPAY_MODE } from '../config/env.js';
-import { sendPlanReceiptEmail } from '../utils/mailer.js';
-import { createNotification, notificationPresets } from '../utils/notificationHelper.js';
-import { sendPushToUsers } from '../utils/fcm.js';
+} from "../utils/razorpay.js";
+import { RAZORPAY_MODE } from "../config/env.js";
+import { sendPlanReceiptEmail } from "../utils/mailer.js";
+import {
+  createNotification,
+  notificationPresets,
+} from "../utils/notificationHelper.js";
+import { sendPushToUsers } from "../utils/fcm.js";
 
 const ACTIVE_FREE_PLAN_CONFLICT_MESSAGE =
-  'Another active Free plan already exists. Please mark that plan inactive before activating this Free plan.';
+  "Another active Free plan already exists. Please mark that plan inactive before activating this Free plan.";
 
-const escapeHtml = (value = '') =>
-  String(value ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
+// escapeHtml operation.
+const escapeHtml = (value = "") =>
+  String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 
-const sanitizeFilename = (value = 'receipt') =>
-  String(value || 'receipt').replace(/[<>:"/\\|?*\x00-\x1F]/g, '').trim() || 'receipt';
+// sanitizeFilename operation.
+const sanitizeFilename = (value = "receipt") =>
+  String(value || "receipt")
+    .replace(/[<>:"/\\|?*\x00-\x1F]/g, "")
+    .trim() || "receipt";
 
+// formatReceiptDate operation.
 const formatReceiptDate = (value) => {
-  if (!value) return '-';
-  return new Intl.DateTimeFormat('en-IN', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    timeZone: 'Asia/Kolkata',
+  if (!value) return "-";
+  return new Intl.DateTimeFormat("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Asia/Kolkata",
   }).format(new Date(value));
 };
 
-const formatReceiptCurrency = (value, currency = 'INR') =>
-  new Intl.NumberFormat('en-IN', {
-    style: 'currency',
-    currency: currency || 'INR',
+// formatReceiptCurrency operation.
+const formatReceiptCurrency = (value, currency = "INR") =>
+  new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: currency || "INR",
     maximumFractionDigits: 2,
   }).format(Number(value || 0));
 
+// findChromeBinaryInDir operation.
 const findChromeBinaryInDir = (rootDir, depth = 0) => {
   if (!rootDir || depth > 5) return null;
 
@@ -64,7 +75,10 @@ const findChromeBinaryInDir = (rootDir, depth = 0) => {
 
   for (const entry of entries) {
     const fullPath = path.join(rootDir, entry.name);
-    if (entry.isFile() && (entry.name === 'chrome' || entry.name === 'chrome.exe')) {
+    if (
+      entry.isFile() &&
+      (entry.name === "chrome" || entry.name === "chrome.exe")
+    ) {
       return fullPath;
     }
     if (entry.isDirectory()) {
@@ -76,18 +90,19 @@ const findChromeBinaryInDir = (rootDir, depth = 0) => {
   return null;
 };
 
+// resolveChromeExecutablePath operation.
 const resolveChromeExecutablePath = () => {
   const candidates = [
     process.env.PUPPETEER_EXECUTABLE_PATH,
     process.env.CHROME_PATH,
     process.env.GOOGLE_CHROME_BIN,
-    '/usr/bin/google-chrome-stable',
-    '/usr/bin/google-chrome',
-    '/usr/bin/chromium-browser',
-    '/usr/bin/chromium',
-    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
-    'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
-    'C:\\Program Files\\Chromium\\Application\\chrome.exe',
+    "/usr/bin/google-chrome-stable",
+    "/usr/bin/google-chrome",
+    "/usr/bin/chromium-browser",
+    "/usr/bin/chromium",
+    "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+    "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
+    "C:\\Program Files\\Chromium\\Application\\chrome.exe",
   ].filter(Boolean);
 
   for (const chromePath of candidates) {
@@ -99,9 +114,9 @@ const resolveChromeExecutablePath = () => {
   }
 
   const cacheCandidates = [
-    path.join(process.cwd(), '.cache', 'puppeteer'),
-    path.join(process.env.HOME || '', '.cache', 'puppeteer'),
-    path.join(process.env.USERPROFILE || '', '.cache', 'puppeteer'),
+    path.join(process.cwd(), ".cache", "puppeteer"),
+    path.join(process.env.HOME || "", ".cache", "puppeteer"),
+    path.join(process.env.USERPROFILE || "", ".cache", "puppeteer"),
   ].filter(Boolean);
 
   for (const cacheDir of cacheCandidates) {
@@ -111,7 +126,7 @@ const resolveChromeExecutablePath = () => {
 
   try {
     const managedPath =
-      typeof puppeteer.executablePath === 'function'
+      typeof puppeteer.executablePath === "function"
         ? puppeteer.executablePath()
         : null;
     if (managedPath && fs.existsSync(managedPath)) return managedPath;
@@ -122,13 +137,14 @@ const resolveChromeExecutablePath = () => {
   return null;
 };
 
+// launchPdfBrowser operation.
 const launchPdfBrowser = async () => {
   const executablePath = resolveChromeExecutablePath();
   const commonArgs = [
-    '--no-sandbox',
-    '--disable-setuid-sandbox',
-    '--disable-dev-shm-usage',
-    '--disable-gpu',
+    "--no-sandbox",
+    "--disable-setuid-sandbox",
+    "--disable-dev-shm-usage",
+    "--disable-gpu",
   ];
   const baseConfig = { headless: true, args: commonArgs };
 
@@ -138,8 +154,8 @@ const launchPdfBrowser = async () => {
 
   const launchConfigs = [
     baseConfig,
-    { ...baseConfig, headless: 'new' },
-    { ...baseConfig, args: ['--no-sandbox', '--disable-setuid-sandbox'] },
+    { ...baseConfig, headless: "new" },
+    { ...baseConfig, args: ["--no-sandbox", "--disable-setuid-sandbox"] },
   ];
 
   let lastError = null;
@@ -151,49 +167,51 @@ const launchPdfBrowser = async () => {
     }
   }
 
-  throw lastError || new Error('Unable to launch browser for PDF generation');
+  throw lastError || new Error("Unable to launch browser for PDF generation");
 };
 
+// isFreePlanPayload operation.
 const isFreePlanPayload = (plan = {}) =>
-  plan.planType === 'Free' || (String(plan.name || '').trim().toLowerCase() === 'free' && Number(plan.price) === 0);
+  plan.planType === "Free" ||
+  (String(plan.name || "")
+    .trim()
+    .toLowerCase() === "free" &&
+    Number(plan.price) === 0);
 
+// findActiveFreePlan operation.
 const findActiveFreePlan = (createdBy, excludeId = null) => {
   const query = {
     createdBy,
-    status: 'Active',
-    $or: [
-      { planType: 'Free' },
-      { name: /^free$/i, price: 0 },
-    ],
+    status: "Active",
+    $or: [{ planType: "Free" }, { name: /^free$/i, price: 0 }],
   };
 
   if (excludeId) {
     query._id = { $ne: excludeId };
   }
 
-  return PaymentPlan.findOne(query).select('_id name');
+  return PaymentPlan.findOne(query).select("_id name");
 };
 
+// findLatestActiveFreePlan operation.
 const findLatestActiveFreePlan = () =>
   PaymentPlan.findOne({
-    status: 'Active',
-    $or: [
-      { planType: 'Free' },
-      { name: /^free$/i, price: 0 },
-    ],
+    status: "Active",
+    $or: [{ planType: "Free" }, { name: /^free$/i, price: 0 }],
   })
     .sort({ createdAt: -1 })
-    .select('_id');
+    .select("_id");
 
+// assignFreePlanToEmployersWithoutActivePlan operation.
 const assignFreePlanToEmployersWithoutActivePlan = async () => {
   const freePlan = await findLatestActiveFreePlan();
   if (!freePlan) return null;
 
-  const activePlanIds = await PaymentPlan.distinct('_id', { status: 'Active' });
+  const activePlanIds = await PaymentPlan.distinct("_id", { status: "Active" });
 
   await User.updateMany(
     {
-      role: 'employer',
+      role: "employer",
       isActive: true,
       $or: [{ isDeleted: false }, { isDeleted: { $exists: false } }],
       activePaymentPlan: { $nin: activePlanIds },
@@ -202,7 +220,7 @@ const assignFreePlanToEmployersWithoutActivePlan = async () => {
       $set: {
         activePaymentPlan: freePlan._id,
         paymentPlanAssignedAt: new Date(),
-        assignmentSource: 'system',
+        assignmentSource: "system",
       },
     },
   );
@@ -210,6 +228,7 @@ const assignFreePlanToEmployersWithoutActivePlan = async () => {
   return freePlan;
 };
 
+// sortEmployerPlans operation.
 const sortEmployerPlans = (plans = []) =>
   plans.sort((first, second) => {
     const firstIsFree = isFreePlanPayload(first);
@@ -221,12 +240,15 @@ const sortEmployerPlans = (plans = []) =>
     return Number(first.price || 0) - Number(second.price || 0);
   });
 
+// normalizeUsageFeature operation.
 const normalizeUsageFeature = (value = {}) => {
   const enabled = Boolean(value.enabled);
-  const limitType = value.limitType === 'unlimited' ? 'unlimited' : 'limited';
-  const cycle = ['Daily', 'Monthly', 'Total'].includes(value.cycle) ? value.cycle : 'Monthly';
+  const limitType = value.limitType === "unlimited" ? "unlimited" : "limited";
+  const cycle = ["Daily", "Monthly", "Total"].includes(value.cycle)
+    ? value.cycle
+    : "Monthly";
   const limitCount =
-    enabled && limitType === 'limited' && Number(value.limitCount) > 0
+    enabled && limitType === "limited" && Number(value.limitCount) > 0
       ? Number(value.limitCount)
       : null;
 
@@ -238,32 +260,38 @@ const normalizeUsageFeature = (value = {}) => {
   };
 };
 
+// normalizePayload operation.
 const normalizePayload = (body = {}) => ({
-  name: String(body.name || '').trim(),
-  planType: body.planType === 'Free' ? 'Free' : 'Paid',
-  audience: String(body.audience || '').trim(),
+  name: String(body.name || "").trim(),
+  planType: body.planType === "Free" ? "Free" : "Paid",
+  audience: String(body.audience || "").trim(),
   billingCycle: body.billingCycle,
   price: Number(body.price),
-  validityDays: Number(body.validityDays) === -1 ? -1 : Number(body.validityDays),
+  validityDays:
+    Number(body.validityDays) === -1 ? -1 : Number(body.validityDays),
   jobLimit: Number(body.jobLimit),
   resumeLimit: Number(body.resumeLimit),
   featuredDays: Number(body.featuredDays),
   supportLevel: body.supportLevel,
   status: body.status,
-  badge: String(body.badge || '').trim(),
-  description: String(body.description || '').trim(),
+  badge: String(body.badge || "").trim(),
+  description: String(body.description || "").trim(),
   resumeDownloads: normalizeUsageFeature(body.resumeDownloads),
   jobPostingLimit: normalizeUsageFeature(body.jobPostingLimit),
   candidateProfileAlerts: normalizeUsageFeature(body.candidateProfileAlerts),
   candidateProfileViewAccess: Boolean(body.candidateProfileViewAccess),
   jobListPageAccess: Boolean(body.jobListPageAccess),
   jobPostingDurationDays:
-    Number(body.jobPostingDurationDays) > 0 ? Number(body.jobPostingDurationDays) : null,
+    Number(body.jobPostingDurationDays) > 0
+      ? Number(body.jobPostingDurationDays)
+      : null,
 });
 
+// buildReceipt operation.
 const buildReceipt = (planId, employerId) =>
   `plan_${String(planId).slice(-6)}_${String(employerId).slice(-6)}_${Date.now().toString(36)}`;
 
+// serializeCheckoutPlan operation.
 const serializeCheckoutPlan = (plan) => ({
   _id: plan._id,
   name: plan.name,
@@ -272,15 +300,18 @@ const serializeCheckoutPlan = (plan) => ({
   validityDays: plan.validityDays,
 });
 
+// buildPlanReceiptHtml operation.
 const buildPlanReceiptHtml = ({ transaction, employer, plan }) => {
   const paidAt = transaction.paidAt || transaction.createdAt;
   const amount = Number(transaction.amount || 0) / 100;
-  const taxNote = 'Inclusive of applicable platform/payment charges where relevant.';
+  const taxNote =
+    "Inclusive of applicable platform/payment charges where relevant.";
   const issuedOn = formatReceiptDate(new Date());
   const billingDetails = transaction.billingDetails || {};
-  const billingCompany = billingDetails.companyName || employer.name || 'Employer';
+  const billingCompany =
+    billingDetails.companyName || employer.name || "Employer";
   const billingEmail = billingDetails.email || getPublicEmployerEmail(employer);
-  const billingPhone = billingDetails.phone || '';
+  const billingPhone = billingDetails.phone || "";
 
   return `
 <!doctype html>
@@ -485,7 +516,7 @@ const buildPlanReceiptHtml = ({ transaction, employer, plan }) => {
         </div>
         <div class="receipt-title">
           <h1>Receipt</h1>
-          <p>${escapeHtml(transaction.receipt || transaction.razorpayOrderId || '-')}</p>
+          <p>${escapeHtml(transaction.receipt || transaction.razorpayOrderId || "-")}</p>
         </div>
       </header>
 
@@ -493,7 +524,7 @@ const buildPlanReceiptHtml = ({ transaction, employer, plan }) => {
         <div>
           <span class="label">Amount Paid</span>
           <div class="amount">${escapeHtml(formatReceiptCurrency(amount, transaction.currency))}</div>
-          <span class="badge">${escapeHtml(transaction.status || 'paid')}</span>
+          <span class="badge">${escapeHtml(transaction.status || "paid")}</span>
         </div>
         <div class="status-meta">
           <strong>Paid on</strong><br />
@@ -508,17 +539,17 @@ const buildPlanReceiptHtml = ({ transaction, employer, plan }) => {
           <h2>Billed To</h2>
           <p><strong>${escapeHtml(billingCompany)}</strong></p>
           <p>${escapeHtml(billingEmail)}</p>
-          ${billingPhone ? `<p>Phone: ${escapeHtml(billingPhone)}</p>` : ''}
-          ${billingDetails.notes ? `<p>Notes: ${escapeHtml(billingDetails.notes)}</p>` : ''}
+          ${billingPhone ? `<p>Phone: ${escapeHtml(billingPhone)}</p>` : ""}
+          ${billingDetails.notes ? `<p>Notes: ${escapeHtml(billingDetails.notes)}</p>` : ""}
           <p>Account email: ${escapeHtml(getPublicEmployerEmail(employer))}</p>
-          ${employer.loginId ? `<p>Login ID: ${escapeHtml(employer.loginId)}</p>` : ''}
+          ${employer.loginId ? `<p>Login ID: ${escapeHtml(employer.loginId)}</p>` : ""}
         </div>
         <div class="panel">
           <h2>Payment Details</h2>
-          <p>Receipt: ${escapeHtml(transaction.receipt || '-')}</p>
-          <p>Payment ID: ${escapeHtml(transaction.razorpayPaymentId || '-')}</p>
-          <p>Order ID: ${escapeHtml(transaction.razorpayOrderId || '-')}</p>
-          <p>Mode: ${escapeHtml(transaction.mode === 'live' ? 'Razorpay Live' : 'Razorpay Test')}</p>
+          <p>Receipt: ${escapeHtml(transaction.receipt || "-")}</p>
+          <p>Payment ID: ${escapeHtml(transaction.razorpayPaymentId || "-")}</p>
+          <p>Order ID: ${escapeHtml(transaction.razorpayOrderId || "-")}</p>
+          <p>Mode: ${escapeHtml(transaction.mode === "live" ? "Razorpay Live" : "Razorpay Test")}</p>
         </div>
       </section>
 
@@ -534,11 +565,11 @@ const buildPlanReceiptHtml = ({ transaction, employer, plan }) => {
         <tbody>
           <tr>
             <td>
-              <strong>${escapeHtml(plan?.name || 'Employer Plan')}</strong><br />
-              ${escapeHtml(plan?.planType || 'Paid')} employer subscription
+              <strong>${escapeHtml(plan?.name || "Employer Plan")}</strong><br />
+              ${escapeHtml(plan?.planType || "Paid")} employer subscription
             </td>
-            <td>${escapeHtml(plan?.billingCycle || '-')}</td>
-            <td>${Number(plan?.validityDays) === -1 ? 'No expiry' : `${escapeHtml(plan?.validityDays || '-')} days`}</td>
+            <td>${escapeHtml(plan?.billingCycle || "-")}</td>
+            <td>${Number(plan?.validityDays) === -1 ? "No expiry" : `${escapeHtml(plan?.validityDays || "-")} days`}</td>
             <td>${escapeHtml(formatReceiptCurrency(amount, transaction.currency))}</td>
           </tr>
           <tr class="total-row">
@@ -561,6 +592,7 @@ const buildPlanReceiptHtml = ({ transaction, employer, plan }) => {
 </html>`;
 };
 
+// generatePlanReceiptPdf operation.
 const generatePlanReceiptPdf = async ({ transaction, employer, plan }) => {
   let browser;
   try {
@@ -572,11 +604,14 @@ const generatePlanReceiptPdf = async ({ transaction, employer, plan }) => {
       plan: plan || {},
     });
 
-    await page.setContent(htmlContent, { waitUntil: 'domcontentloaded', timeout: 45000 });
+    await page.setContent(htmlContent, {
+      waitUntil: "domcontentloaded",
+      timeout: 45000,
+    });
     return await page.pdf({
-      format: 'A4',
+      format: "A4",
       printBackground: true,
-      margin: { top: '0px', right: '0px', bottom: '0px', left: '0px' },
+      margin: { top: "0px", right: "0px", bottom: "0px", left: "0px" },
     });
   } finally {
     if (browser) {
@@ -585,45 +620,66 @@ const generatePlanReceiptPdf = async ({ transaction, employer, plan }) => {
   }
 };
 
+// getPublicEmployerEmail operation.
 const getPublicEmployerEmail = (user = {}) => {
-  const email = String(user.email || '').trim().toLowerCase();
-  if (user.isSystemGeneratedEmail || email.endsWith('@internal.coimbatorejobs.in')) {
-    return user.contactEmail || 'hello@coimbatorejobs.in';
+  const email = String(user.email || "")
+    .trim()
+    .toLowerCase();
+  if (
+    user.isSystemGeneratedEmail ||
+    email.endsWith("@internal.coimbatorejobs.in")
+  ) {
+    return user.contactEmail || "hello@coimbatorejobs.in";
   }
-  return email || user.contactEmail || 'hello@coimbatorejobs.in';
+  return email || user.contactEmail || "hello@coimbatorejobs.in";
 };
 
+// getEmployerReceiptEmail operation.
 const getEmployerReceiptEmail = (user = {}) => {
-  const email = String(user.email || '').trim().toLowerCase();
-  if (user.isSystemGeneratedEmail || email.endsWith('@internal.coimbatorejobs.in')) {
-    return String(user.contactEmail || '').trim();
+  const email = String(user.email || "")
+    .trim()
+    .toLowerCase();
+  if (
+    user.isSystemGeneratedEmail ||
+    email.endsWith("@internal.coimbatorejobs.in")
+  ) {
+    return String(user.contactEmail || "").trim();
   }
-  return email || String(user.contactEmail || '').trim();
+  return email || String(user.contactEmail || "").trim();
 };
 
+// normalizeBillingDetails operation.
 const normalizeBillingDetails = (billingDetails = {}) => ({
-  companyName: String(billingDetails.companyName || '').trim(),
-  phone: String(billingDetails.phone || '').trim(),
-  email: String(billingDetails.email || '').trim().toLowerCase(),
-  notes: String(billingDetails.notes || '').trim(),
+  companyName: String(billingDetails.companyName || "").trim(),
+  phone: String(billingDetails.phone || "").trim(),
+  email: String(billingDetails.email || "")
+    .trim()
+    .toLowerCase(),
+  notes: String(billingDetails.notes || "").trim(),
 });
 
+// getReceiptRecipients operation.
 const getReceiptRecipients = ({ employer, billingDetails }) => {
   const recipients = [
     getEmployerReceiptEmail(employer),
     normalizeBillingDetails(billingDetails).email,
   ]
-    .map((email) => String(email || '').trim().toLowerCase())
+    .map((email) =>
+      String(email || "")
+        .trim()
+        .toLowerCase(),
+    )
     .filter(Boolean);
 
   return [...new Set(recipients)];
 };
 
-const getCycleDateFilter = (cycle = 'Monthly', field = 'createdAt') => {
-  if (cycle === 'Total') return {};
+// getCycleDateFilter operation.
+const getCycleDateFilter = (cycle = "Monthly", field = "createdAt") => {
+  if (cycle === "Total") return {};
 
   const start = new Date();
-  if (cycle === 'Daily') {
+  if (cycle === "Daily") {
     start.setHours(0, 0, 0, 0);
   } else {
     start.setDate(1);
@@ -633,52 +689,57 @@ const getCycleDateFilter = (cycle = 'Monthly', field = 'createdAt') => {
   return { [field]: { $gte: start } };
 };
 
+// getIstDateKey operation.
 const getIstDateKey = () =>
-  new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Kolkata',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
+  new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
   }).format(new Date());
 
+// getIstMonthKey operation.
 const getIstMonthKey = () =>
-  new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Kolkata',
-    year: 'numeric',
-    month: '2-digit',
+  new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
   }).format(new Date());
 
+// getFeatureLimit operation.
 const getFeatureLimit = (plan, featureKey, legacyKey = null) => {
   const feature = plan?.[featureKey] || {};
   const legacyValue = legacyKey ? Number(plan?.[legacyKey] || 0) : 0;
-  const enabled = Boolean(feature.enabled) || legacyValue === -1 || legacyValue > 0;
+  const enabled =
+    Boolean(feature.enabled) || legacyValue === -1 || legacyValue > 0;
 
   if (!plan || !enabled) {
     return {
       enabled: false,
       limit: 0,
-      cycle: feature.cycle || 'Monthly',
-      limitType: 'limited',
+      cycle: feature.cycle || "Monthly",
+      limitType: "limited",
     };
   }
 
-  if (feature.limitType === 'unlimited' || legacyValue === -1) {
+  if (feature.limitType === "unlimited" || legacyValue === -1) {
     return {
       enabled: true,
       limit: -1,
-      cycle: feature.cycle || 'Monthly',
-      limitType: 'unlimited',
+      cycle: feature.cycle || "Monthly",
+      limitType: "unlimited",
     };
   }
 
   return {
     enabled: true,
     limit: Number(feature.limitCount || legacyValue || 0),
-    cycle: feature.cycle || 'Monthly',
-    limitType: 'limited',
+    cycle: feature.cycle || "Monthly",
+    limitType: "limited",
   };
 };
 
+// serializeEmployerPlan operation.
 const serializeEmployerPlan = (employer) => {
   const plan = employer.activePaymentPlan || null;
 
@@ -686,10 +747,10 @@ const serializeEmployerPlan = (employer) => {
     _id: employer._id,
     name: employer.name,
     email: getPublicEmployerEmail(employer),
-    contactEmail: employer.contactEmail || '',
-    loginId: employer.loginId || '',
-    status: employer.status || 'pending',
-    assignmentSource: employer.assignmentSource || '',
+    contactEmail: employer.contactEmail || "",
+    loginId: employer.loginId || "",
+    status: employer.status || "pending",
+    assignmentSource: employer.assignmentSource || "",
     createdAt: employer.createdAt,
     paymentPlanAssignedAt: employer.paymentPlanAssignedAt,
     plan: plan
@@ -706,6 +767,7 @@ const serializeEmployerPlan = (employer) => {
   };
 };
 
+// addDays operation.
 const addDays = (date, days) => {
   if (!date || Number(days) === -1) return null;
   const expiresAt = new Date(date);
@@ -733,7 +795,7 @@ const sendEmployerPlanReceipt = async ({
     if (!recipients.length || !plan) return;
 
     const attachments = [];
-    if (transaction?.status === 'paid') {
+    if (transaction?.status === "paid") {
       try {
         const pdfBuffer = await generatePlanReceiptPdf({
           transaction,
@@ -743,10 +805,13 @@ const sendEmployerPlanReceipt = async ({
         attachments.push({
           filename: `${sanitizeFilename(transaction.receipt || `plan-receipt-${transaction._id}`)}.pdf`,
           content: pdfBuffer,
-          contentType: 'application/pdf',
+          contentType: "application/pdf",
         });
       } catch (pdfError) {
-        console.error(`Failed to generate receipt PDF for ${transaction.receipt || transaction._id}:`, pdfError);
+        console.error(
+          `Failed to generate receipt PDF for ${transaction.receipt || transaction._id}:`,
+          pdfError,
+        );
       }
     }
 
@@ -756,8 +821,10 @@ const sendEmployerPlanReceipt = async ({
           recipient,
           employerName: normalizedBillingDetails.companyName || employer.name,
           planName: plan.name,
-          amount: transaction ? Number(transaction.amount || 0) / 100 : Number(plan.price || 0),
-          currency: transaction?.currency || 'INR',
+          amount: transaction
+            ? Number(transaction.amount || 0) / 100
+            : Number(plan.price || 0),
+          currency: transaction?.currency || "INR",
           receipt: receipt || transaction?.receipt,
           paymentId: transaction?.razorpayPaymentId,
           activatedAt,
@@ -774,21 +841,21 @@ const sendEmployerPlanReceipt = async ({
 
     const notificationPayload = {
       ...notificationPresets.emailUpdate(
-        'Payment Receipt Sent',
-        `Your payment receipt for the ${plan.name} plan has been sent to your email. Please check your email for the receipt and plan confirmation.`
+        "Payment Receipt Sent",
+        `Your payment receipt for the ${plan.name} plan has been sent to your email. Please check your email for the receipt and plan confirmation.`,
       ),
-      actionUrl: '/employers-dashboard/packages',
-      icon: 'la-receipt',
-      color: '#22c55e',
+      actionUrl: "/employers-dashboard/packages",
+      icon: "la-receipt",
+      color: "#22c55e",
     };
 
-    await createNotification(employer._id, 'email_update', notificationPayload);
+    await createNotification(employer._id, "email_update", notificationPayload);
     await sendPushToUsers([employer._id], {
       title: notificationPayload.title,
       body: notificationPayload.description,
-      link: `${String(process.env.FRONTEND_URL || '').replace(/\/+$/, '')}${notificationPayload.actionUrl}`,
+      link: `${String(process.env.FRONTEND_URL || "").replace(/\/+$/, "")}${notificationPayload.actionUrl}`,
       data: {
-        type: 'payment_receipt_sent',
+        type: "payment_receipt_sent",
         planId: plan._id,
         transactionId: transaction?._id,
         receipt: receipt || transaction?.receipt,
@@ -796,14 +863,18 @@ const sendEmployerPlanReceipt = async ({
       },
     });
   } catch (error) {
-    console.error(`Failed to send employer plan receipt to ${getEmployerReceiptEmail(employer) || 'unknown'}:`, error);
+    console.error(
+      `Failed to send employer plan receipt to ${getEmployerReceiptEmail(employer) || "unknown"}:`,
+      error,
+    );
   }
 };
 
+// serializePlanUsage operation.
 const serializePlanUsage = async (employerId, plan, assignedAt) => {
-  const jobFeature = getFeatureLimit(plan, 'jobPostingLimit', 'jobLimit');
-  const alertFeature = getFeatureLimit(plan, 'candidateProfileAlerts');
-  const resumeFeature = getFeatureLimit(plan, 'resumeDownloads', 'resumeLimit');
+  const jobFeature = getFeatureLimit(plan, "jobPostingLimit", "jobLimit");
+  const alertFeature = getFeatureLimit(plan, "candidateProfileAlerts");
+  const resumeFeature = getFeatureLimit(plan, "resumeDownloads", "resumeLimit");
 
   const [jobPostsUsed, alertsUsed, resumeDownloads] = await Promise.all([
     JobPost.countDocuments({
@@ -821,52 +892,56 @@ const serializePlanUsage = async (employerId, plan, assignedAt) => {
     expiresAt: addDays(assignedAt, plan?.validityDays),
     usage: {
       jobPosts: {
-        label: 'Job posts',
+        label: "Job posts",
         ...jobFeature,
         used: jobPostsUsed,
       },
       resumeAlerts: {
-        label: 'Candidate profile alerts',
+        label: "Candidate profile alerts",
         ...alertFeature,
         used: alertsUsed,
       },
       resumeDownloads: {
-        label: 'Resume downloads',
+        label: "Resume downloads",
         ...resumeFeature,
-        used: resumeDownloads.profileDownloads + resumeDownloads.applicantDownloads,
+        used:
+          resumeDownloads.profileDownloads + resumeDownloads.applicantDownloads,
         profileDownloads: resumeDownloads.profileDownloads,
         applicantDownloads: resumeDownloads.applicantDownloads,
       },
       candidateProfileViewAccess: {
-        label: 'Candidate profile view access',
+        label: "Candidate profile view access",
         enabled: Boolean(plan?.candidateProfileViewAccess),
       },
       jobListPageAccess: {
-        label: 'Job list page access',
+        label: "Job list page access",
         enabled: Boolean(plan?.jobListPageAccess),
       },
     },
   };
 };
 
+// buildEmployerPlanMatch operation.
 const buildEmployerPlanMatch = ({ search, status, planType, planId }) => {
   const match = {
-    role: 'employer',
+    role: "employer",
     isActive: true,
     $or: [{ isDeleted: false }, { isDeleted: { $exists: false } }],
   };
 
-  const normalizedStatus = String(status || '').trim().toLowerCase();
-  if (normalizedStatus && normalizedStatus !== 'all') {
-    if (['pending', 'approved', 'rejected'].includes(normalizedStatus)) {
+  const normalizedStatus = String(status || "")
+    .trim()
+    .toLowerCase();
+  if (normalizedStatus && normalizedStatus !== "all") {
+    if (["pending", "approved", "rejected"].includes(normalizedStatus)) {
       match.status = normalizedStatus;
     }
   }
 
   const andConditions = [];
-  const normalizedSearch = String(search || '').trim();
+  const normalizedSearch = String(search || "").trim();
   if (normalizedSearch) {
-    const regex = new RegExp(normalizedSearch, 'i');
+    const regex = new RegExp(normalizedSearch, "i");
     andConditions.push({
       $or: [
         { name: regex },
@@ -877,12 +952,12 @@ const buildEmployerPlanMatch = ({ search, status, planType, planId }) => {
     });
   }
 
-  if (planId && planId !== 'all') {
+  if (planId && planId !== "all") {
     andConditions.push({ activePaymentPlan: planId });
   }
 
-  if (planType && planType !== 'all') {
-    if (planType === 'none') {
+  if (planType && planType !== "all") {
+    if (planType === "none") {
       andConditions.push({
         $or: [
           { activePaymentPlan: null },
@@ -899,9 +974,13 @@ const buildEmployerPlanMatch = ({ search, status, planType, planId }) => {
   return match;
 };
 
+// getAssignedEmployerIdsForSuperadmin operation.
 const getAssignedEmployerIdsForSuperadmin = async () => {
-  const hrAdmins = await User.find({ role: { $in: ['hr-admin', 'sub-admin'] }, isActive: true })
-    .select('employerIds')
+  const hrAdmins = await User.find({
+    role: { $in: ["hr-admin", "sub-admin"] },
+    isActive: true,
+  })
+    .select("employerIds")
     .lean();
 
   return [
@@ -914,27 +993,33 @@ const getAssignedEmployerIdsForSuperadmin = async () => {
   ];
 };
 
+// getPaymentPlanOwnerId operation.
 const getPaymentPlanOwnerId = (user = {}) => {
-  if (user.role === 'hr-admin' && user.createdBy) return user.createdBy;
+  if (user.role === "hr-admin" && user.createdBy) return user.createdBy;
   return user.id;
 };
 
+// getResumeDownloadUsage operation.
 const getResumeDownloadUsage = async (employerId, cycle) => {
   const monthKey = getIstMonthKey();
   const dayKey = getIstDateKey();
 
   const profileQuery = { employer: employerId };
-  if (cycle === 'Daily') profileQuery.dayKey = dayKey;
-  if (cycle === 'Monthly') profileQuery.dayKey = new RegExp(`^${monthKey}`);
+  if (cycle === "Daily") profileQuery.dayKey = dayKey;
+  if (cycle === "Monthly") profileQuery.dayKey = new RegExp(`^${monthKey}`);
 
   const applicantQuery = { employer: employerId };
-  if (cycle === 'Daily') applicantQuery.downloadedAt = getCycleDateFilter('Daily', 'downloadedAt').downloadedAt;
-  if (cycle === 'Monthly') applicantQuery.monthKey = monthKey;
+  if (cycle === "Daily")
+    applicantQuery.downloadedAt = getCycleDateFilter(
+      "Daily",
+      "downloadedAt",
+    ).downloadedAt;
+  if (cycle === "Monthly") applicantQuery.monthKey = monthKey;
 
   const [profileRows, applicantDownloads] = await Promise.all([
     ResumeDownloadLog.aggregate([
       { $match: profileQuery },
-      { $group: { _id: null, total: { $sum: '$downloadCount' } } },
+      { $group: { _id: null, total: { $sum: "$downloadCount" } } },
     ]),
     EmployerResumeDownloadLog.countDocuments(applicantQuery),
   ]);
@@ -946,6 +1031,7 @@ const getResumeDownloadUsage = async (employerId, cycle) => {
 };
 
 const paymentPlanController = {
+  // getPaymentPlans operation.
   async getPaymentPlans(req, res, next) {
     try {
       const ownerId = getPaymentPlanOwnerId(req.user);
@@ -962,9 +1048,10 @@ const paymentPlanController = {
     }
   },
 
+  // getActivePaymentPlans operation.
   async getActivePaymentPlans(req, res, next) {
     try {
-      const plans = await PaymentPlan.find({ status: 'Active' })
+      const plans = await PaymentPlan.find({ status: "Active" })
         .sort({ price: 1, createdAt: -1 })
         .lean();
 
@@ -977,6 +1064,7 @@ const paymentPlanController = {
     }
   },
 
+  // getMyPaymentPlan operation.
   async getMyPaymentPlan(req, res, next) {
     try {
       const plan = await resolveEmployerPlan(req.user.id);
@@ -990,72 +1078,103 @@ const paymentPlanController = {
     }
   },
 
+  // getMyPlanHistory operation.
   async getMyPlanHistory(req, res, next) {
     try {
       const {
-        search = '',
-        status = 'all',
-        sort = 'latest',
+        search = "",
+        status = "all",
+        sort = "latest",
         page = 1,
         limit = 10,
       } = req.query;
 
       const pageNumber = Math.max(1, parseInt(page, 10) || 1);
-      const rawLimit = String(limit).toLowerCase() === 'all' ? 0 : parseInt(limit, 10);
-      const limitNumber = rawLimit === 0 ? 0 : Math.min(100, Math.max(1, rawLimit || 10));
+      const rawLimit =
+        String(limit).toLowerCase() === "all" ? 0 : parseInt(limit, 10);
+      const limitNumber =
+        rawLimit === 0 ? 0 : Math.min(100, Math.max(1, rawLimit || 10));
       const skip = limitNumber ? (pageNumber - 1) * limitNumber : 0;
 
       await resolveEmployerPlan(req.user.id);
 
       const employer = await User.findById(req.user.id)
-        .select('activePaymentPlan paymentPlanAssignedAt')
-        .populate('activePaymentPlan')
+        .select("activePaymentPlan paymentPlanAssignedAt")
+        .populate("activePaymentPlan")
         .lean();
 
       const currentPlan = employer?.activePaymentPlan || null;
       const currentUsage = currentPlan
-        ? await serializePlanUsage(req.user.id, currentPlan, employer.paymentPlanAssignedAt)
+        ? await serializePlanUsage(
+            req.user.id,
+            currentPlan,
+            employer.paymentPlanAssignedAt,
+          )
         : { expiresAt: null, usage: null };
 
-      const normalizedStatus = String(status || '').trim().toLowerCase();
+      const normalizedStatus = String(status || "")
+        .trim()
+        .toLowerCase();
       const transactionQuery = { employer: req.user.id };
-      if (normalizedStatus && normalizedStatus !== 'all') {
+      if (normalizedStatus && normalizedStatus !== "all") {
         transactionQuery.status = normalizedStatus;
       }
 
       const transactions = await PaymentTransaction.find(transactionQuery)
-        .populate('paymentPlan')
+        .populate("paymentPlan")
         .sort({ createdAt: -1 })
         .lean();
 
-      const normalizedSearch = String(search || '').trim().toLowerCase();
+      const normalizedSearch = String(search || "")
+        .trim()
+        .toLowerCase();
+      // filteredTransactions operation.
       const filteredTransactions = transactions.filter((transaction) => {
         if (!normalizedSearch) return true;
 
-        const planName = String(transaction.paymentPlan?.name || '').toLowerCase();
-        const planType = String(transaction.paymentPlan?.planType || '').toLowerCase();
-        const receipt = String(transaction.receipt || '').toLowerCase();
-        const orderId = String(transaction.razorpayOrderId || '').toLowerCase();
-        const paymentId = String(transaction.razorpayPaymentId || '').toLowerCase();
-        const transactionStatus = String(transaction.status || '').toLowerCase();
+        const planName = String(
+          transaction.paymentPlan?.name || "",
+        ).toLowerCase();
+        const planType = String(
+          transaction.paymentPlan?.planType || "",
+        ).toLowerCase();
+        const receipt = String(transaction.receipt || "").toLowerCase();
+        const orderId = String(transaction.razorpayOrderId || "").toLowerCase();
+        const paymentId = String(
+          transaction.razorpayPaymentId || "",
+        ).toLowerCase();
+        const transactionStatus = String(
+          transaction.status || "",
+        ).toLowerCase();
 
-        return [planName, planType, receipt, orderId, paymentId, transactionStatus]
-          .some((value) => value.includes(normalizedSearch));
+        return [
+          planName,
+          planType,
+          receipt,
+          orderId,
+          paymentId,
+          transactionStatus,
+        ].some((value) => value.includes(normalizedSearch));
       });
 
+      // sortedTransactions operation.
       const sortedTransactions = filteredTransactions.sort((first, second) => {
-        const firstPlan = String(first.paymentPlan?.name || '');
-        const secondPlan = String(second.paymentPlan?.name || '');
-        const firstDate = new Date(first.paidAt || first.createdAt || 0).getTime();
-        const secondDate = new Date(second.paidAt || second.createdAt || 0).getTime();
+        const firstPlan = String(first.paymentPlan?.name || "");
+        const secondPlan = String(second.paymentPlan?.name || "");
+        const firstDate = new Date(
+          first.paidAt || first.createdAt || 0,
+        ).getTime();
+        const secondDate = new Date(
+          second.paidAt || second.createdAt || 0,
+        ).getTime();
         const firstAmount = Number(first.amount || 0);
         const secondAmount = Number(second.amount || 0);
 
-        if (sort === 'oldest') return firstDate - secondDate;
-        if (sort === 'plan_asc') return firstPlan.localeCompare(secondPlan);
-        if (sort === 'plan_desc') return secondPlan.localeCompare(firstPlan);
-        if (sort === 'amount_asc') return firstAmount - secondAmount;
-        if (sort === 'amount_desc') return secondAmount - firstAmount;
+        if (sort === "oldest") return firstDate - secondDate;
+        if (sort === "plan_asc") return firstPlan.localeCompare(secondPlan);
+        if (sort === "plan_desc") return secondPlan.localeCompare(firstPlan);
+        if (sort === "amount_asc") return firstAmount - secondAmount;
+        if (sort === "amount_desc") return secondAmount - firstAmount;
 
         return secondDate - firstDate;
       });
@@ -1077,7 +1196,9 @@ const paymentPlanController = {
               billingCycle: currentPlan.billingCycle,
               assignedAt: employer.paymentPlanAssignedAt,
               expiresAt: currentUsage.expiresAt,
-              candidateProfileViewAccess: Boolean(currentPlan.candidateProfileViewAccess),
+              candidateProfileViewAccess: Boolean(
+                currentPlan.candidateProfileViewAccess,
+              ),
               jobListPageAccess: Boolean(currentPlan.jobListPageAccess),
             }
           : null,
@@ -1094,7 +1215,9 @@ const paymentPlanController = {
           paidAt: transaction.paidAt,
           createdAt: transaction.createdAt,
           isCurrentPlan:
-            currentPlan && transaction.paymentPlan?._id?.toString() === currentPlan._id?.toString(),
+            currentPlan &&
+            transaction.paymentPlan?._id?.toString() ===
+              currentPlan._id?.toString(),
           plan: transaction.paymentPlan
             ? {
                 _id: transaction.paymentPlan._id,
@@ -1108,9 +1231,11 @@ const paymentPlanController = {
         })),
         pagination: {
           page: pageNumber,
-          limit: limitNumber || 'all',
+          limit: limitNumber || "all",
           totalCount,
-          totalPages: limitNumber ? Math.max(1, Math.ceil(totalCount / limitNumber)) : 1,
+          totalPages: limitNumber
+            ? Math.max(1, Math.ceil(totalCount / limitNumber))
+            : 1,
         },
       });
     } catch (error) {
@@ -1118,27 +1243,31 @@ const paymentPlanController = {
     }
   },
 
+  // downloadMyPlanReceipt operation.
   async downloadMyPlanReceipt(req, res, next) {
     try {
       const transaction = await PaymentTransaction.findOne({
         _id: req.params.transactionId,
         employer: req.user.id,
       })
-        .populate('paymentPlan')
-        .populate('employer', 'name email contactEmail loginId isSystemGeneratedEmail')
+        .populate("paymentPlan")
+        .populate(
+          "employer",
+          "name email contactEmail loginId isSystemGeneratedEmail",
+        )
         .lean();
 
       if (!transaction) {
         return res.status(404).json({
           success: false,
-          message: 'Payment receipt not found',
+          message: "Payment receipt not found",
         });
       }
 
-      if (transaction.status !== 'paid') {
+      if (transaction.status !== "paid") {
         return res.status(400).json({
           success: false,
-          message: 'Receipt is available only for paid transactions',
+          message: "Receipt is available only for paid transactions",
         });
       }
 
@@ -1149,30 +1278,37 @@ const paymentPlanController = {
       });
 
       const filename = `${sanitizeFilename(transaction.receipt || `plan-receipt-${transaction._id}`)}.pdf`;
-      res.setHeader('Content-Type', 'application/pdf');
-      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      res.setHeader("Content-Type", "application/pdf");
+      res.setHeader(
+        "Content-Disposition",
+        `attachment; filename="${filename}"`,
+      );
 
       return res.send(pdfBuffer);
     } catch (error) {
-      const errorMsg = String(error?.message || '');
-      if (errorMsg.includes('Could not find Chrome')) {
+      const errorMsg = String(error?.message || "");
+      if (errorMsg.includes("Could not find Chrome")) {
         return res.status(500).json({
           success: false,
           message:
-            'PDF generation failed: Chrome browser is not available on server. Configure CHROME_PATH or install Chrome in runtime.',
+            "PDF generation failed: Chrome browser is not available on server. Configure CHROME_PATH or install Chrome in runtime.",
         });
       }
-      if (errorMsg.includes('Target closed') || errorMsg.includes('Page.printToPDF')) {
+      if (
+        errorMsg.includes("Target closed") ||
+        errorMsg.includes("Page.printToPDF")
+      ) {
         return res.status(500).json({
           success: false,
           message:
-            'PDF generation failed: browser process closed unexpectedly. Please retry once; if it continues, contact support.',
+            "PDF generation failed: browser process closed unexpectedly. Please retry once; if it continues, contact support.",
         });
       }
       next(error);
     }
   },
 
+  // deleteMyPlanHistoryTransaction operation.
   async deleteMyPlanHistoryTransaction(req, res, next) {
     try {
       const transaction = await PaymentTransaction.findOne({
@@ -1183,7 +1319,7 @@ const paymentPlanController = {
       if (!transaction) {
         return res.status(404).json({
           success: false,
-          message: 'Payment history not found',
+          message: "Payment history not found",
         });
       }
 
@@ -1191,53 +1327,54 @@ const paymentPlanController = {
 
       return res.status(200).json({
         success: true,
-        message: 'Payment history deleted successfully',
+        message: "Payment history deleted successfully",
       });
     } catch (error) {
       next(error);
     }
   },
 
+  // createPaymentOrder operation.
   async createPaymentOrder(req, res, next) {
     try {
       const billingDetails = normalizeBillingDetails(req.body?.billingDetails);
       const plan = await PaymentPlan.findOne({
         _id: req.params.id,
-        status: 'Active',
+        status: "Active",
       });
 
       if (!plan) {
         return res.status(404).json({
           success: false,
-          message: 'Payment plan not found',
+          message: "Payment plan not found",
         });
       }
 
-      if (plan.planType === 'Free' || Number(plan.price) <= 0) {
+      if (plan.planType === "Free" || Number(plan.price) <= 0) {
         const assignedAt = new Date();
         const user = await User.findByIdAndUpdate(
           req.user.id,
           {
             activePaymentPlan: plan._id,
             paymentPlanAssignedAt: assignedAt,
-            assignmentSource: 'payment',
+            assignmentSource: "payment",
           },
           { new: true, runValidators: true },
-        ).select('name email contactEmail isSystemGeneratedEmail');
+        ).select("name email contactEmail isSystemGeneratedEmail");
 
         sendEmployerPlanReceipt({
           employer: user,
           plan,
           receipt: buildReceipt(plan._id, req.user.id),
           activatedAt: assignedAt,
-          paymentMode: 'Free activation',
+          paymentMode: "Free activation",
           billingDetails,
         });
 
         return res.status(200).json({
           success: true,
           paymentRequired: false,
-          message: 'Free plan activated successfully',
+          message: "Free plan activated successfully",
           data: {
             plan: serializeCheckoutPlan(plan),
           },
@@ -1248,7 +1385,7 @@ const paymentPlanController = {
       const receipt = buildReceipt(plan._id, req.user.id);
       const order = await createRazorpayOrder({
         amount: amountInPaise,
-        currency: 'INR',
+        currency: "INR",
         receipt,
         notes: {
           planId: String(plan._id),
@@ -1260,8 +1397,8 @@ const paymentPlanController = {
         employer: req.user.id,
         paymentPlan: plan._id,
         amount: amountInPaise,
-        currency: order.currency || 'INR',
-        status: 'created',
+        currency: order.currency || "INR",
+        status: "created",
         mode: RAZORPAY_MODE,
         razorpayOrderId: order.id,
         receipt,
@@ -1284,6 +1421,7 @@ const paymentPlanController = {
     }
   },
 
+  // verifyPayment operation.
   async verifyPayment(req, res, next) {
     try {
       const {
@@ -1296,7 +1434,7 @@ const paymentPlanController = {
       if (!orderId || !paymentId || !signature) {
         return res.status(400).json({
           success: false,
-          message: 'Razorpay payment details are required',
+          message: "Razorpay payment details are required",
         });
       }
 
@@ -1308,7 +1446,7 @@ const paymentPlanController = {
       if (!transaction) {
         return res.status(404).json({
           success: false,
-          message: 'Payment transaction not found',
+          message: "Payment transaction not found",
         });
       }
 
@@ -1319,18 +1457,18 @@ const paymentPlanController = {
       });
 
       if (!isValidSignature) {
-        transaction.status = 'failed';
+        transaction.status = "failed";
         transaction.razorpayPaymentId = paymentId;
         transaction.razorpaySignature = signature;
         await transaction.save();
 
         return res.status(400).json({
           success: false,
-          message: 'Invalid Razorpay payment signature',
+          message: "Invalid Razorpay payment signature",
         });
       }
 
-      transaction.status = 'paid';
+      transaction.status = "paid";
       transaction.razorpayPaymentId = paymentId;
       transaction.razorpaySignature = signature;
       transaction.billingDetails = {
@@ -1345,10 +1483,12 @@ const paymentPlanController = {
         {
           activePaymentPlan: transaction.paymentPlan,
           paymentPlanAssignedAt: transaction.paidAt,
-          assignmentSource: 'payment',
+          assignmentSource: "payment",
         },
         { new: true, runValidators: true },
-      ).select('name email contactEmail isSystemGeneratedEmail activePaymentPlan paymentPlanAssignedAt');
+      ).select(
+        "name email contactEmail isSystemGeneratedEmail activePaymentPlan paymentPlanAssignedAt",
+      );
 
       const plan = await PaymentPlan.findById(transaction.paymentPlan).lean();
 
@@ -1357,13 +1497,13 @@ const paymentPlanController = {
         plan,
         transaction,
         activatedAt: transaction.paidAt,
-        paymentMode: RAZORPAY_MODE === 'test' ? 'Razorpay Test' : 'Razorpay',
+        paymentMode: RAZORPAY_MODE === "test" ? "Razorpay Test" : "Razorpay",
         billingDetails: transaction.billingDetails,
       });
 
       return res.status(200).json({
         success: true,
-        message: 'Payment verified and plan activated successfully',
+        message: "Payment verified and plan activated successfully",
         data: {
           transaction,
           plan,
@@ -1376,6 +1516,7 @@ const paymentPlanController = {
     }
   },
 
+  // markPaymentFailed operation.
   async markPaymentFailed(req, res, next) {
     try {
       const {
@@ -1391,7 +1532,7 @@ const paymentPlanController = {
       if (!resolvedOrderId) {
         return res.status(400).json({
           success: false,
-          message: 'Razorpay order ID is required',
+          message: "Razorpay order ID is required",
         });
       }
 
@@ -1403,20 +1544,21 @@ const paymentPlanController = {
       if (!transaction) {
         return res.status(404).json({
           success: false,
-          message: 'Payment transaction not found',
+          message: "Payment transaction not found",
         });
       }
 
-      if (transaction.status !== 'paid') {
-        transaction.status = 'failed';
-        if (resolvedPaymentId) transaction.razorpayPaymentId = resolvedPaymentId;
+      if (transaction.status !== "paid") {
+        transaction.status = "failed";
+        if (resolvedPaymentId)
+          transaction.razorpayPaymentId = resolvedPaymentId;
         if (signature) transaction.razorpaySignature = signature;
         await transaction.save();
       }
 
       return res.status(200).json({
         success: true,
-        message: error?.description || 'Payment failed and history was updated',
+        message: error?.description || "Payment failed and history was updated",
         data: transaction,
       });
     } catch (error) {
@@ -1424,18 +1566,19 @@ const paymentPlanController = {
     }
   },
 
+  // createPaymentPlan operation.
   async createPaymentPlan(req, res, next) {
     try {
       const payload = normalizePayload(req.body);
       const ownerId = getPaymentPlanOwnerId(req.user);
-      let message = 'Payment plan created successfully';
+      let message = "Payment plan created successfully";
 
-      if (isFreePlanPayload(payload) && payload.status === 'Active') {
+      if (isFreePlanPayload(payload) && payload.status === "Active") {
         const existingActiveFreePlan = await findActiveFreePlan(ownerId);
         if (existingActiveFreePlan) {
-          payload.status = 'Inactive';
+          payload.status = "Inactive";
           message =
-            'Free plan created as inactive because another active Free plan already exists.';
+            "Free plan created as inactive because another active Free plan already exists.";
         }
       }
 
@@ -1454,17 +1597,21 @@ const paymentPlanController = {
     }
   },
 
+  // updatePaymentPlan operation.
   async updatePaymentPlan(req, res, next) {
     try {
       const payload = normalizePayload(req.body);
       const ownerId = getPaymentPlanOwnerId(req.user);
 
-      if (isFreePlanPayload(payload) && payload.status === 'Active') {
-        const existingActiveFreePlan = await findActiveFreePlan(ownerId, req.params.id);
+      if (isFreePlanPayload(payload) && payload.status === "Active") {
+        const existingActiveFreePlan = await findActiveFreePlan(
+          ownerId,
+          req.params.id,
+        );
         if (existingActiveFreePlan) {
           return res.status(409).json({
             success: false,
-            code: 'ACTIVE_FREE_PLAN_EXISTS',
+            code: "ACTIVE_FREE_PLAN_EXISTS",
             message: ACTIVE_FREE_PLAN_CONFLICT_MESSAGE,
           });
         }
@@ -1479,13 +1626,13 @@ const paymentPlanController = {
       if (!plan) {
         return res.status(404).json({
           success: false,
-          message: 'Payment plan not found',
+          message: "Payment plan not found",
         });
       }
 
       return res.status(200).json({
         success: true,
-        message: 'Payment plan updated successfully',
+        message: "Payment plan updated successfully",
         data: plan,
       });
     } catch (error) {
@@ -1493,14 +1640,15 @@ const paymentPlanController = {
     }
   },
 
+  // updatePaymentPlanStatus operation.
   async updatePaymentPlanStatus(req, res, next) {
     try {
       const ownerId = getPaymentPlanOwnerId(req.user);
       const nextStatus = req.body.status;
-      if (!['Active', 'Inactive'].includes(nextStatus)) {
+      if (!["Active", "Inactive"].includes(nextStatus)) {
         return res.status(400).json({
           success: false,
-          message: 'Invalid status value',
+          message: "Invalid status value",
         });
       }
 
@@ -1512,16 +1660,19 @@ const paymentPlanController = {
       if (!currentPlan) {
         return res.status(404).json({
           success: false,
-          message: 'Payment plan not found',
+          message: "Payment plan not found",
         });
       }
 
-      if (nextStatus === 'Active' && isFreePlanPayload(currentPlan)) {
-        const existingActiveFreePlan = await findActiveFreePlan(ownerId, currentPlan._id);
+      if (nextStatus === "Active" && isFreePlanPayload(currentPlan)) {
+        const existingActiveFreePlan = await findActiveFreePlan(
+          ownerId,
+          currentPlan._id,
+        );
         if (existingActiveFreePlan) {
           return res.status(409).json({
             success: false,
-            code: 'ACTIVE_FREE_PLAN_EXISTS',
+            code: "ACTIVE_FREE_PLAN_EXISTS",
             message: ACTIVE_FREE_PLAN_CONFLICT_MESSAGE,
           });
         }
@@ -1533,7 +1684,7 @@ const paymentPlanController = {
       if (!plan) {
         return res.status(404).json({
           success: false,
-          message: 'Payment plan not found',
+          message: "Payment plan not found",
         });
       }
 
@@ -1547,6 +1698,7 @@ const paymentPlanController = {
     }
   },
 
+  // deletePaymentPlan operation.
   async deletePaymentPlan(req, res, next) {
     try {
       const ownerId = getPaymentPlanOwnerId(req.user);
@@ -1558,79 +1710,95 @@ const paymentPlanController = {
       if (!plan) {
         return res.status(404).json({
           success: false,
-          message: 'Payment plan not found',
+          message: "Payment plan not found",
         });
       }
 
       return res.status(200).json({
         success: true,
-        message: 'Payment plan deleted successfully',
+        message: "Payment plan deleted successfully",
       });
     } catch (error) {
       next(error);
     }
   },
 
+  // getEmployerPlanOverview operation.
   async getEmployerPlanOverview(req, res, next) {
     try {
       const {
-        view = 'assigned',
-        search = '',
-        status = 'all',
-        planType = 'all',
-        planId = 'all',
-        sort = 'latest',
+        view = "assigned",
+        search = "",
+        status = "all",
+        planType = "all",
+        planId = "all",
+        sort = "latest",
         page = 1,
         limit = 10,
       } = req.query;
 
       const pageNumber = Math.max(1, parseInt(page, 10) || 1);
-      const rawLimit = String(limit).toLowerCase() === 'all' ? 0 : parseInt(limit, 10);
-      const limitNumber = rawLimit === 0 ? 0 : Math.min(100, Math.max(1, rawLimit || 10));
+      const rawLimit =
+        String(limit).toLowerCase() === "all" ? 0 : parseInt(limit, 10);
+      const limitNumber =
+        rawLimit === 0 ? 0 : Math.min(100, Math.max(1, rawLimit || 10));
       const skip = limitNumber ? (pageNumber - 1) * limitNumber : 0;
 
       await assignFreePlanToEmployersWithoutActivePlan();
 
-      const query = buildEmployerPlanMatch({ search, status, planType, planId });
+      const query = buildEmployerPlanMatch({
+        search,
+        status,
+        planType,
+        planId,
+      });
 
-      if (['Free', 'Paid'].includes(planType) && (!planId || planId === 'all')) {
-        const matchingPlans = await PaymentPlan.find({ planType }).select('_id').lean();
-        query.activePaymentPlan = { $in: matchingPlans.map((plan) => plan._id) };
+      if (
+        ["Free", "Paid"].includes(planType) &&
+        (!planId || planId === "all")
+      ) {
+        const matchingPlans = await PaymentPlan.find({ planType })
+          .select("_id")
+          .lean();
+        query.activePaymentPlan = {
+          $in: matchingPlans.map((plan) => plan._id),
+        };
       }
 
-      if (view === 'assigned') {
+      if (view === "assigned") {
         const assignedEmployerIds = await getAssignedEmployerIdsForSuperadmin();
         query._id = { $in: assignedEmployerIds };
       }
 
       const [matchedEmployers, allPlans, summaryRows] = await Promise.all([
-        User.find(query, { password: 0 })
-          .populate('activePaymentPlan')
+        User.find(query, { password: 0 }).populate("activePaymentPlan").lean(),
+        PaymentPlan.find({})
+          .sort({ planType: 1, price: 1, name: 1 })
+          .select("_id name planType price")
           .lean(),
-        PaymentPlan.find({}).sort({ planType: 1, price: 1, name: 1 }).select('_id name planType price').lean(),
         User.aggregate([
           {
             $match: {
-              role: 'employer',
+              role: "employer",
               isActive: true,
               $or: [{ isDeleted: false }, { isDeleted: { $exists: false } }],
             },
           },
           {
             $lookup: {
-              from: 'paymentplans',
-              localField: 'activePaymentPlan',
-              foreignField: '_id',
-              as: 'plan',
+              from: "paymentplans",
+              localField: "activePaymentPlan",
+              foreignField: "_id",
+              as: "plan",
             },
           },
-          { $unwind: { path: '$plan', preserveNullAndEmptyArrays: true } },
+          { $unwind: { path: "$plan", preserveNullAndEmptyArrays: true } },
           {
             $group: {
               _id: {
-                planId: '$plan._id',
-                name: '$plan.name',
-                planType: '$plan.planType',
+                planId: "$plan._id",
+                name: "$plan.name",
+                planType: "$plan.planType",
               },
               count: { $sum: 1 },
             },
@@ -1638,31 +1806,45 @@ const paymentPlanController = {
         ]),
       ]);
 
+      // sortedEmployers operation.
       const sortedEmployers = [...matchedEmployers].sort((first, second) => {
-        const firstName = String(first.name || '');
-        const secondName = String(second.name || '');
-        const firstPlan = String(first.activePaymentPlan?.name || 'No Plan');
-        const secondPlan = String(second.activePaymentPlan?.name || 'No Plan');
-        const firstStatus = String(first.status || 'pending');
-        const secondStatus = String(second.status || 'pending');
+        const firstName = String(first.name || "");
+        const secondName = String(second.name || "");
+        const firstPlan = String(first.activePaymentPlan?.name || "No Plan");
+        const secondPlan = String(second.activePaymentPlan?.name || "No Plan");
+        const firstStatus = String(first.status || "pending");
+        const secondStatus = String(second.status || "pending");
         const firstDate = new Date(first.createdAt || 0).getTime();
         const secondDate = new Date(second.createdAt || 0).getTime();
 
-        if (sort === 'oldest') return firstDate - secondDate;
-        if (sort === 'name_asc') return firstName.localeCompare(secondName);
-        if (sort === 'name_desc') return secondName.localeCompare(firstName);
-        if (sort === 'plan_asc') return firstPlan.localeCompare(secondPlan) || firstName.localeCompare(secondName);
-        if (sort === 'plan_desc') return secondPlan.localeCompare(firstPlan) || firstName.localeCompare(secondName);
-        if (sort === 'status') return firstStatus.localeCompare(secondStatus) || secondDate - firstDate;
+        if (sort === "oldest") return firstDate - secondDate;
+        if (sort === "name_asc") return firstName.localeCompare(secondName);
+        if (sort === "name_desc") return secondName.localeCompare(firstName);
+        if (sort === "plan_asc")
+          return (
+            firstPlan.localeCompare(secondPlan) ||
+            firstName.localeCompare(secondName)
+          );
+        if (sort === "plan_desc")
+          return (
+            secondPlan.localeCompare(firstPlan) ||
+            firstName.localeCompare(secondName)
+          );
+        if (sort === "status")
+          return (
+            firstStatus.localeCompare(secondStatus) || secondDate - firstDate
+          );
 
         return secondDate - firstDate;
       });
 
       const totalCount = sortedEmployers.length;
-      const employers = limitNumber ? sortedEmployers.slice(skip, skip + limitNumber) : sortedEmployers;
+      const employers = limitNumber
+        ? sortedEmployers.slice(skip, skip + limitNumber)
+        : sortedEmployers;
 
       const paidPlanCounts = summaryRows
-        .filter((row) => row._id?.planType === 'Paid')
+        .filter((row) => row._id?.planType === "Paid")
         .map((row) => ({
           planId: row._id.planId,
           name: row._id.name,
@@ -1670,9 +1852,12 @@ const paymentPlanController = {
         }));
 
       const freeEmployers = summaryRows
-        .filter((row) => row._id?.planType === 'Free')
+        .filter((row) => row._id?.planType === "Free")
         .reduce((sum, row) => sum + row.count, 0);
-      const paidEmployers = paidPlanCounts.reduce((sum, row) => sum + row.count, 0);
+      const paidEmployers = paidPlanCounts.reduce(
+        (sum, row) => sum + row.count,
+        0,
+      );
       const noPlanEmployers = summaryRows
         .filter((row) => !row._id?.planId)
         .reduce((sum, row) => sum + row.count, 0);
@@ -1690,9 +1875,11 @@ const paymentPlanController = {
         },
         pagination: {
           page: pageNumber,
-          limit: limitNumber || 'all',
+          limit: limitNumber || "all",
           totalCount,
-          totalPages: limitNumber ? Math.max(1, Math.ceil(totalCount / limitNumber)) : 1,
+          totalPages: limitNumber
+            ? Math.max(1, Math.ceil(totalCount / limitNumber))
+            : 1,
         },
       });
     } catch (error) {
@@ -1700,32 +1887,33 @@ const paymentPlanController = {
     }
   },
 
+  // removeEmployerPaymentPlan operation.
   async removeEmployerPaymentPlan(req, res, next) {
     try {
       const employer = await User.findOne({
         _id: req.params.employerId,
-        role: 'employer',
+        role: "employer",
         isActive: true,
         $or: [{ isDeleted: false }, { isDeleted: { $exists: false } }],
-      }).populate('activePaymentPlan');
+      }).populate("activePaymentPlan");
 
       if (!employer) {
         return res.status(404).json({
           success: false,
-          message: 'Employer not found',
+          message: "Employer not found",
         });
       }
 
       const currentPlan = employer.activePaymentPlan || null;
       const hasPaidPlan =
         currentPlan &&
-        currentPlan.planType !== 'Free' &&
+        currentPlan.planType !== "Free" &&
         Number(currentPlan.price || 0) > 0;
 
       if (!hasPaidPlan) {
         return res.status(400).json({
           success: false,
-          message: 'Only paid employer plans can be removed',
+          message: "Only paid employer plans can be removed",
         });
       }
 
@@ -1733,23 +1921,23 @@ const paymentPlanController = {
       if (!freePlan) {
         return res.status(404).json({
           success: false,
-          message: 'Active Free plan not found',
+          message: "Active Free plan not found",
         });
       }
 
       employer.activePaymentPlan = freePlan._id;
       employer.paymentPlanAssignedAt = new Date();
-      employer.assignmentSource = 'superadmin';
+      employer.assignmentSource = "superadmin";
       await employer.save();
 
       const updatedEmployer = await User.findById(employer._id)
-        .select('-password')
-        .populate('activePaymentPlan')
+        .select("-password")
+        .populate("activePaymentPlan")
         .lean();
 
       return res.status(200).json({
         success: true,
-        message: 'Employer plan removed and Free plan assigned successfully',
+        message: "Employer plan removed and Free plan assigned successfully",
         data: serializeEmployerPlan(updatedEmployer),
       });
     } catch (error) {
@@ -1757,55 +1945,56 @@ const paymentPlanController = {
     }
   },
 
+  // getEmployerPlanUsage operation.
   async getEmployerPlanUsage(req, res, next) {
     try {
       await resolveEmployerPlan(req.params.employerId);
 
       const employer = await User.findOne({
         _id: req.params.employerId,
-        role: 'employer',
+        role: "employer",
         isActive: true,
         $or: [{ isDeleted: false }, { isDeleted: { $exists: false } }],
       })
-        .select('-password')
-        .populate('activePaymentPlan')
+        .select("-password")
+        .populate("activePaymentPlan")
         .lean();
 
       if (!employer) {
         return res.status(404).json({
           success: false,
-          message: 'Employer not found',
+          message: "Employer not found",
         });
       }
 
       const plan = employer.activePaymentPlan || null;
-      const jobFeature = getFeatureLimit(plan, 'jobPostingLimit', 'jobLimit');
-      const alertFeature = getFeatureLimit(plan, 'candidateProfileAlerts');
-      const resumeFeature = getFeatureLimit(plan, 'resumeDownloads', 'resumeLimit');
+      const jobFeature = getFeatureLimit(plan, "jobPostingLimit", "jobLimit");
+      const alertFeature = getFeatureLimit(plan, "candidateProfileAlerts");
+      const resumeFeature = getFeatureLimit(
+        plan,
+        "resumeDownloads",
+        "resumeLimit",
+      );
 
-      const [
-        jobPostsUsed,
-        alertsUsed,
-        resumeDownloads,
-        latestPaidTransaction,
-      ] = await Promise.all([
-        JobPost.countDocuments({
-          employer: employer._id,
-          ...getCycleDateFilter(jobFeature.cycle),
-        }),
-        ResumeAlert.countDocuments({
-          employer: employer._id,
-          ...getCycleDateFilter(alertFeature.cycle),
-        }),
-        getResumeDownloadUsage(employer._id, resumeFeature.cycle),
-        PaymentTransaction.findOne({
-          employer: employer._id,
-          status: 'paid',
-        })
-          .populate('paymentPlan', 'name price planType')
-          .sort({ paidAt: -1, createdAt: -1 })
-          .lean(),
-      ]);
+      const [jobPostsUsed, alertsUsed, resumeDownloads, latestPaidTransaction] =
+        await Promise.all([
+          JobPost.countDocuments({
+            employer: employer._id,
+            ...getCycleDateFilter(jobFeature.cycle),
+          }),
+          ResumeAlert.countDocuments({
+            employer: employer._id,
+            ...getCycleDateFilter(alertFeature.cycle),
+          }),
+          getResumeDownloadUsage(employer._id, resumeFeature.cycle),
+          PaymentTransaction.findOne({
+            employer: employer._id,
+            status: "paid",
+          })
+            .populate("paymentPlan", "name price planType")
+            .sort({ paidAt: -1, createdAt: -1 })
+            .lean(),
+        ]);
 
       return res.status(200).json({
         success: true,
@@ -1820,35 +2009,39 @@ const paymentPlanController = {
                 billingCycle: plan.billingCycle,
                 validityDays: plan.validityDays,
                 assignedAt: employer.paymentPlanAssignedAt,
-                candidateProfileViewAccess: Boolean(plan.candidateProfileViewAccess),
+                candidateProfileViewAccess: Boolean(
+                  plan.candidateProfileViewAccess,
+                ),
                 jobListPageAccess: Boolean(plan.jobListPageAccess),
                 jobPostingDurationDays: plan.jobPostingDurationDays,
               }
             : null,
           usage: {
             jobPosts: {
-              label: 'Job posts',
+              label: "Job posts",
               ...jobFeature,
               used: jobPostsUsed,
             },
             resumeAlerts: {
-              label: 'Candidate profile alerts',
+              label: "Candidate profile alerts",
               ...alertFeature,
               used: alertsUsed,
             },
             resumeDownloads: {
-              label: 'Resume downloads',
+              label: "Resume downloads",
               ...resumeFeature,
-              used: resumeDownloads.profileDownloads + resumeDownloads.applicantDownloads,
+              used:
+                resumeDownloads.profileDownloads +
+                resumeDownloads.applicantDownloads,
               profileDownloads: resumeDownloads.profileDownloads,
               applicantDownloads: resumeDownloads.applicantDownloads,
             },
             candidateProfileViewAccess: {
-              label: 'Candidate profile view access',
+              label: "Candidate profile view access",
               enabled: Boolean(plan?.candidateProfileViewAccess),
             },
             jobListPageAccess: {
-              label: 'Job list page access',
+              label: "Job list page access",
               enabled: Boolean(plan?.jobListPageAccess),
             },
           },

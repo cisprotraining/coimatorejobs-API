@@ -1,10 +1,11 @@
-import mongoose from 'mongoose';
+// Device FCM token registration and delivery metadata
+import mongoose from "mongoose";
 
 const fcmTokenSchema = new mongoose.Schema(
   {
     user: {
       type: mongoose.Schema.Types.ObjectId,
-      ref: 'User',
+      ref: "User",
       required: true,
       index: true,
     },
@@ -15,12 +16,12 @@ const fcmTokenSchema = new mongoose.Schema(
     },
     platform: {
       type: String,
-      enum: ['web', 'android', 'ios'],
-      default: 'web',
+      enum: ["web", "android", "ios"],
+      default: "web",
     },
     userAgent: {
       type: String,
-      default: '',
+      default: "",
     },
     isActive: {
       type: Boolean,
@@ -37,6 +38,6 @@ const fcmTokenSchema = new mongoose.Schema(
 
 fcmTokenSchema.index({ user: 1, token: 1 });
 
-const FcmToken = mongoose.model('FcmToken', fcmTokenSchema);
+const FcmToken = mongoose.model("FcmToken", fcmTokenSchema);
 
 export default FcmToken;

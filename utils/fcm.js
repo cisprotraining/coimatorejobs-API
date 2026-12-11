@@ -4,13 +4,16 @@ import FcmToken from '../models/fcmToken.model.js';
 
 const FCM_SCOPE = 'https://www.googleapis.com/auth/firebase.messaging';
 
+// normalizePrivateKey operation.
 const normalizePrivateKey = (value = '') => value.replace(/\\n/g, '\n');
 
+// getFirebaseProjectId operation.
 const getFirebaseProjectId = () =>
   process.env.FIREBASE_PROJECT_ID ||
   process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID ||
   '';
 
+// getServiceAccountCredentials operation.
 const getServiceAccountCredentials = () => {
   const serviceAccountPath = process.env.FIREBASE_SERVICE_ACCOUNT_PATH;
   if (serviceAccountPath && fs.existsSync(serviceAccountPath)) {
@@ -34,6 +37,7 @@ const getServiceAccountCredentials = () => {
   };
 };
 
+// getAccessToken operation.
 const getAccessToken = async () => {
   const credentials = getServiceAccountCredentials();
   if (!credentials) return null;
@@ -48,9 +52,11 @@ const getAccessToken = async () => {
   return token?.token || null;
 };
 
+// isFcmConfigured operation.
 export const isFcmConfigured = () =>
   Boolean(getFirebaseProjectId() && getServiceAccountCredentials());
 
+// getFirebaseWebConfig operation.
 export const getFirebaseWebConfig = () => ({
   apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY || '',
   authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN || '',
@@ -61,11 +67,13 @@ export const getFirebaseWebConfig = () => ({
   vapidKey: process.env.NEXT_PUBLIC_FIREBASE_VAPID_KEY || '',
 });
 
+// pruneInactiveTokens operation.
 const pruneInactiveTokens = async (tokens = []) => {
   if (!tokens.length) return;
   await FcmToken.updateMany({ token: { $in: tokens } }, { isActive: false });
 };
 
+// sendPushToTokens operation.
 export const sendPushToTokens = async (tokens = [], payload = {}) => {
   const uniqueTokens = [...new Set(tokens.filter(Boolean))];
   const projectId = getFirebaseProjectId();
@@ -144,7 +152,9 @@ export const sendPushToTokens = async (tokens = [], payload = {}) => {
   };
 };
 
+// sendPushToUsers operation.
 export const sendPushToUsers = async (userIds = [], payload = {}) => {
+  // ids operation.
   const ids = [...new Set(userIds.filter(Boolean).map((id) => String(id)))];
   if (!ids.length) return { attempted: 0, sent: 0, failed: 0, skipped: true };
 

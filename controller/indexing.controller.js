@@ -6,11 +6,11 @@
 // always derived from the job document — and neither ever returns a credential
 // value, only a PRESENT/MISSING marker.
 // ---------------------------------------------------------------------------
-import mongoose from 'mongoose';
+import mongoose from "mongoose";
 
-import JobPost from '../models/jobs.model.js';
-import IndexingLog from '../models/indexingLog.model.js';
-import { BadRequestError, NotFoundError } from '../utils/errors.js';
+import JobPost from "../models/jobs.model.js";
+import IndexingLog from "../models/indexingLog.model.js";
+import { BadRequestError, NotFoundError } from "../utils/errors.js";
 import {
   URL_UPDATED,
   URL_DELETED,
@@ -19,7 +19,7 @@ import {
   isPubliclyIndexable,
   submitUrlUpdated,
   submitUrlDeleted,
-} from '../utils/googleIndexing.js';
+} from "../utils/googleIndexing.js";
 
 const indexingController = {};
 
@@ -38,25 +38,32 @@ const indexingController = {};
  * Unlike the lifecycle hooks this one awaits the Google round trip, so the
  * operator triggering it sees the real HTTP status.
  */
+// indexingController reindexJob operation handler.
 indexingController.reindexJob = async (req, res, next) => {
   try {
     const { jobId, type } = req.body || {};
 
     if (!jobId || !mongoose.Types.ObjectId.isValid(String(jobId))) {
-      throw new BadRequestError('A valid jobId is required');
+      throw new BadRequestError("A valid jobId is required");
     }
     if (type !== undefined && ![URL_UPDATED, URL_DELETED].includes(type)) {
-      throw new BadRequestError(`type must be ${URL_UPDATED} or ${URL_DELETED}`);
+      throw new BadRequestError(
+        `type must be ${URL_UPDATED} or ${URL_DELETED}`,
+      );
     }
 
-    const job = await JobPost.findById(jobId).select('slug status applicationDeadline title').lean();
+    const job = await JobPost.findById(jobId)
+      .select("slug status applicationDeadline title")
+      .lean();
     if (!job) {
-      throw new NotFoundError('Job post not found');
+      throw new NotFoundError("Job post not found");
     }
 
     const url = buildCanonicalJobUrl(job);
     if (!url) {
-      throw new BadRequestError('This job has no canonical slug and cannot be submitted for indexing');
+      throw new BadRequestError(
+        "This job has no canonical slug and cannot be submitted for indexing",
+      );
     }
 
     const isLive = isPubliclyIndexable(job);
@@ -66,31 +73,39 @@ indexingController.reindexJob = async (req, res, next) => {
     // a Draft/Closed/expired page as updated, or a live page as deleted, would
     // mislead Google and spend quota on a notification it will contradict.
     if (type === URL_UPDATED && !isLive) {
-      throw new BadRequestError('This job is not a live public page (Draft, Closed, or past its deadline); URL_UPDATED is not allowed');
+      throw new BadRequestError(
+        "This job is not a live public page (Draft, Closed, or past its deadline); URL_UPDATED is not allowed",
+      );
     }
     if (type === URL_DELETED && isLive) {
-      throw new BadRequestError('This job is still a live public page; URL_DELETED is not allowed');
+      throw new BadRequestError(
+        "This job is still a live public page; URL_DELETED is not allowed",
+      );
     }
 
-    const submit = resolvedType === URL_UPDATED ? submitUrlUpdated : submitUrlDeleted;
+    const submit =
+      resolvedType === URL_UPDATED ? submitUrlUpdated : submitUrlDeleted;
 
-    const result = await submit(url, { jobPost: job._id, source: 'manual' });
+    const result = await submit(url, { jobPost: job._id, source: "manual" });
 
     return res.status(200).json({
-      success: result.status === 'success' || result.status === 'dry-run',
+      success: result.status === "success" || result.status === "dry-run",
       url,
       type: resolvedType,
       status: result.status,
       httpStatus: result.httpStatus ?? null,
       googleResponse: result.response ?? null,
-      reason: result.reason || '',
+      reason: result.reason || "",
       // Make the one operator-actionable failure impossible to miss.
       ...(result.ownershipError
-        ? { action: 'Google Search Console ownership/permission required for this property' }
+        ? {
+            action:
+              "Google Search Console ownership/permission required for this property",
+          }
         : {}),
       note:
-        result.status === 'success'
-          ? 'Google accepted the indexing notification. This is not confirmation that the page has been indexed.'
+        result.status === "success"
+          ? "Google accepted the indexing notification. This is not confirmation that the page has been indexed."
           : undefined,
     });
   } catch (error) {
@@ -104,19 +119,28 @@ indexingController.reindexJob = async (req, res, next) => {
  * Configuration flags, credential presence, the most recent attempt, and
  * aggregate counts. Returns no secret of any kind.
  */
+// indexingController getIndexingStatus operation handler.
 indexingController.getIndexingStatus = async (req, res, next) => {
   try {
     const config = describeIndexingConfig();
 
     const [counts, lastAttempt, lastSuccess] = await Promise.all([
-      IndexingLog.aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }]),
-      IndexingLog.findOne({}).sort({ lastAttemptAt: -1 }).select('url type status httpStatus lastAttemptAt errorMessage').lean(),
-      IndexingLog.findOne({ lastSuccessAt: { $ne: null } }).sort({ lastSuccessAt: -1 }).select('url type lastSuccessAt').lean(),
+      IndexingLog.aggregate([
+        { $group: { _id: "$status", count: { $sum: 1 } } },
+      ]),
+      IndexingLog.findOne({})
+        .sort({ lastAttemptAt: -1 })
+        .select("url type status httpStatus lastAttemptAt errorMessage")
+        .lean(),
+      IndexingLog.findOne({ lastSuccessAt: { $ne: null } })
+        .sort({ lastSuccessAt: -1 })
+        .select("url type lastSuccessAt")
+        .lean(),
     ]);
 
     const statistics = counts.reduce(
       (acc, row) => ({ ...acc, [row._id]: row.count }),
-      { success: 0, failed: 0, skipped: 0, 'dry-run': 0, pending: 0 }
+      { success: 0, failed: 0, skipped: 0, "dry-run": 0, pending: 0 },
     );
 
     return res.status(200).json({

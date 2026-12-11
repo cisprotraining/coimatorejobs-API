@@ -1,7 +1,10 @@
 // controllers/contact.controller.js
-import ContactInquiry from  '../models/contactInquiry.model.js'; // optional MongoDB model
-import { sendContactEmails } from '../utils/mailer.js';
-import { isValidEmailAddress, normalizeEmail } from "../utils/emailValidation.js";
+import ContactInquiry from "../models/contactInquiry.model.js"; // optional MongoDB model
+import { sendContactEmails } from "../utils/mailer.js";
+import {
+  isValidEmailAddress,
+  normalizeEmail,
+} from "../utils/emailValidation.js";
 
 const contactController = {};
 
@@ -10,21 +13,22 @@ const contactController = {};
  * @route POST /api/v1/contact/submit
  * @access Public
  */
+// contactController submitContactForm operation handler.
 contactController.submitContactForm = async (req, res) => {
   try {
     const {
-      name,           // required
-      email,          // required
-      subject = '',   // optional 
-      message,        // required
-      formType = 'general', // 'general' or 'dashboard' or any
+      name, // required
+      email, // required
+      subject = "", // optional
+      message, // required
+      formType = "general", // 'general' or 'dashboard' or any
     } = req.body;
 
     // validation
     if (!name?.trim()) {
       return res.status(400).json({
         success: false,
-        message: 'Name is required',
+        message: "Name is required",
       });
     }
 
@@ -32,31 +36,31 @@ contactController.submitContactForm = async (req, res) => {
     if (!normalizedEmail || !isValidEmailAddress(normalizedEmail)) {
       return res.status(400).json({
         success: false,
-        message: 'Valid email is required',
+        message: "Valid email is required",
       });
     }
 
     if (!message?.trim()) {
       return res.status(400).json({
         success: false,
-        message: 'Message is required',
+        message: "Message is required",
       });
     }
 
-    // Save to database 
+    // Save to database
     const inquiry = new ContactInquiry({
       name: name.trim(),
       email: normalizedEmail,
-      subject: subject.trim() || 'General Inquiry',
+      subject: subject.trim() || "General Inquiry",
       message: message.trim(),
       formType,
       ipAddress: req.ip,
-      userAgent: req.headers['user-agent'],
+      userAgent: req.headers["user-agent"],
       submittedAt: new Date(),
     });
 
-    await inquiry.save().catch(err => {
-      console.error('Failed to save inquiry:', err);
+    await inquiry.save().catch((err) => {
+      console.error("Failed to save inquiry:", err);
       // don't fail the request if DB save fails
     });
 
@@ -105,25 +109,24 @@ contactController.submitContactForm = async (req, res) => {
     // });
 
     // send emails
-     await sendContactEmails({
+    await sendContactEmails({
       name,
       email: normalizedEmail,
       subject,
       message,
       formType,
-      ipAddress: req.ip
+      ipAddress: req.ip,
     });
-
 
     return res.status(200).json({
       success: true,
-      message: 'Thank you! Your message has been sent successfully.',
+      message: "Thank you! Your message has been sent successfully.",
     });
   } catch (error) {
-    console.error('Contact form error:', error);
+    console.error("Contact form error:", error);
     return res.status(500).json({
       success: false,
-      message: 'Something went wrong. Please try again later.',
+      message: "Something went wrong. Please try again later.",
     });
   }
 };

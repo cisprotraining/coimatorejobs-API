@@ -3,11 +3,13 @@ import { RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, RAZORPAY_MODE } from '../config/e
 
 const RAZORPAY_API_BASE_URL = 'https://api.razorpay.com/v1';
 
+// getRazorpayPublicConfig operation.
 export const getRazorpayPublicConfig = () => ({
   keyId: RAZORPAY_KEY_ID,
   mode: RAZORPAY_MODE,
 });
 
+// assertRazorpayConfigured operation.
 export const assertRazorpayConfigured = () => {
   if (!RAZORPAY_KEY_ID || !RAZORPAY_KEY_SECRET) {
     const error = new Error(
@@ -20,6 +22,7 @@ export const assertRazorpayConfigured = () => {
   }
 };
 
+// createRazorpayOrder operation.
 export const createRazorpayOrder = async ({ amount, currency = 'INR', receipt, notes = {} }) => {
   assertRazorpayConfigured();
 
@@ -40,6 +43,7 @@ export const createRazorpayOrder = async ({ amount, currency = 'INR', receipt, n
     }),
   });
 
+  // payload operation.
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
     const error = new Error(payload?.error?.description || 'Unable to create Razorpay order.');
@@ -51,6 +55,7 @@ export const createRazorpayOrder = async ({ amount, currency = 'INR', receipt, n
   return payload;
 };
 
+// verifyRazorpayPaymentSignature operation.
 export const verifyRazorpayPaymentSignature = ({ orderId, paymentId, signature }) => {
   assertRazorpayConfigured();
 

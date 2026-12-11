@@ -38,6 +38,7 @@ import { BadRequestError } from './errors.js';
 //   }
 // };
 
+// normalizeBody operation.
 const normalizeBody = (req, res, next) => {
   try {
     // console.log('Request Content-Type:', req.get('Content-Type'));

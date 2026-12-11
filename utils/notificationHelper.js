@@ -6,6 +6,7 @@ import Notification from '../models/notification.model.js';
  * @param {string} type - Notification type
  * @param {object} data - Notification data
  */
+// createNotification operation.
 export const createNotification = async (userId, type, data) => {
   try {
     const notification = new Notification({

@@ -13,20 +13,20 @@
 //   - Never rewrites relative/unknown paths.
 //   - Only http->https upgrades that pass a live HTTPS reachability check.
 //   - Idempotent: fixed rows become valid HTTPS and are skipped on re-runs.
-import https from 'https';
-import dotenv from 'dotenv';
-import connectToDatabase from '../database/mongodb.js';
-import CompanyProfile from '../models/companyProfile.model.js';
+import https from "https";
+import dotenv from "dotenv";
+import connectToDatabase from "../database/mongodb.js";
+import CompanyProfile from "../models/companyProfile.model.js";
 
-const FIX = process.argv.includes('--fix');
+const FIX = process.argv.includes("--fix");
 
 const IMAGE_EXT = /\.(png|jpe?g|webp|gif|avif|heic|heif|tiff?|bmp|svg)$/i;
 const NON_IMAGE_EXT = /\.(pdf|html?|json|txt|exe|zip|mp4|mov|doc|docx)$/i;
 
 // Classify a single logo value into one audit category.
 const classify = (value) => {
-  if (value === undefined || value === null || String(value).trim() === '') {
-    return 'empty';
+  if (value === undefined || value === null || String(value).trim() === "") {
+    return "empty";
   }
   const trimmed = String(value).trim();
 
@@ -35,20 +35,20 @@ const classify = (value) => {
     url = new URL(trimmed);
   } catch {
     // Not an absolute URL — treat leading-slash / scheme-less as relative.
-    if (trimmed.startsWith('/') || !/^[a-z][a-z0-9+.-]*:/i.test(trimmed)) {
-      return 'relative';
+    if (trimmed.startsWith("/") || !/^[a-z][a-z0-9+.-]*:/i.test(trimmed)) {
+      return "relative";
     }
-    return 'invalid';
+    return "invalid";
   }
 
-  if (url.protocol === 'http:') return 'http';
-  if (url.protocol !== 'https:') return 'invalid';
+  if (url.protocol === "http:") return "http";
+  if (url.protocol !== "https:") return "invalid";
 
   // HTTPS: flag only clearly non-image extensions; extension-less CDN URLs are OK.
   if (NON_IMAGE_EXT.test(url.pathname) && !IMAGE_EXT.test(url.pathname)) {
-    return 'invalidImage';
+    return "invalidImage";
   }
-  return 'valid';
+  return "valid";
 };
 
 // Verify the same URL is reachable over HTTPS (used only in --fix mode).
@@ -57,14 +57,14 @@ const supportsHttps = (urlString) =>
     try {
       const req = https.request(
         urlString,
-        { method: 'HEAD', timeout: 8000 },
+        { method: "HEAD", timeout: 8000 },
         (res) => {
           res.resume();
           resolve(Boolean(res.statusCode) && res.statusCode < 400);
-        }
+        },
       );
-      req.on('error', () => resolve(false));
-      req.on('timeout', () => {
+      req.on("error", () => resolve(false));
+      req.on("timeout", () => {
         req.destroy();
         resolve(false);
       });
@@ -74,11 +74,12 @@ const supportsHttps = (urlString) =>
     }
   });
 
+// runAudit operation.
 const runAudit = async () => {
   dotenv.config();
   await connectToDatabase();
 
-  const profiles = await CompanyProfile.find({}).select('_id companyName logo');
+  const profiles = await CompanyProfile.find({}).select("_id companyName logo");
 
   const buckets = {
     valid: [],
@@ -93,7 +94,9 @@ const runAudit = async () => {
     buckets[classify(profile.logo)].push(profile);
   }
 
-  console.log(`\n=== CompanyProfile.logo audit (${FIX ? 'FIX' : 'DRY-RUN'}) ===`);
+  console.log(
+    `\n=== CompanyProfile.logo audit (${FIX ? "FIX" : "DRY-RUN"}) ===`,
+  );
   console.log(`Scanned:            ${profiles.length}`);
   console.log(`Valid HTTPS:        ${buckets.valid.length}`);
   console.log(`Relative URLs:      ${buckets.relative.length}`);
@@ -102,23 +105,31 @@ const runAudit = async () => {
   console.log(`Non-image HTTPS:    ${buckets.invalidImage.length}`);
   console.log(`Invalid/malformed:  ${buckets.invalid.length}`);
 
+  // listSample operation.
   const listSample = (label, items) => {
     if (items.length === 0) return;
     console.log(`\n-- ${label} --`);
-    items.slice(0, 25).forEach((p) =>
-      console.log(`  ${p._id} | ${p.companyName} | ${p.logo ?? '(none)'}`)
-    );
+    items
+      .slice(0, 25)
+      .forEach((p) =>
+        console.log(`  ${p._id} | ${p.companyName} | ${p.logo ?? "(none)"}`),
+      );
     if (items.length > 25) console.log(`  ...and ${items.length - 25} more`);
   };
 
-  listSample('Relative URLs (manual review — NOT auto-fixed)', buckets.relative);
-  listSample('http:// URLs (fixable if HTTPS reachable)', buckets.http);
-  listSample('Non-image HTTPS (manual review)', buckets.invalidImage);
-  listSample('Invalid/malformed (manual review)', buckets.invalid);
+  listSample(
+    "Relative URLs (manual review — NOT auto-fixed)",
+    buckets.relative,
+  );
+  listSample("http:// URLs (fixable if HTTPS reachable)", buckets.http);
+  listSample("Non-image HTTPS (manual review)", buckets.invalidImage);
+  listSample("Invalid/malformed (manual review)", buckets.invalid);
 
   if (!FIX) {
-    console.log('\nDry-run complete. No database changes were made.');
-    console.log('Re-run with --fix to upgrade http:// -> https:// where reachable.\n');
+    console.log("\nDry-run complete. No database changes were made.");
+    console.log(
+      "Re-run with --fix to upgrade http:// -> https:// where reachable.\n",
+    );
     process.exit();
   }
 
@@ -127,7 +138,9 @@ const runAudit = async () => {
   let skipped = 0;
 
   for (const profile of buckets.http) {
-    const httpsUrl = String(profile.logo).trim().replace(/^http:\/\//i, 'https://');
+    const httpsUrl = String(profile.logo)
+      .trim()
+      .replace(/^http:\/\//i, "https://");
     const reachable = await supportsHttps(httpsUrl);
 
     if (!reachable) {
@@ -136,17 +149,20 @@ const runAudit = async () => {
       continue;
     }
 
-    await CompanyProfile.updateOne({ _id: profile._id }, { $set: { logo: httpsUrl } });
+    await CompanyProfile.updateOne(
+      { _id: profile._id },
+      { $set: { logo: httpsUrl } },
+    );
     fixed += 1;
     console.log(`FIXED: ${profile._id} | ${profile.logo} -> ${httpsUrl}`);
   }
 
   console.log(`\nFix complete. Upgraded: ${fixed}, skipped: ${skipped}.`);
-  console.log('Relative/invalid values were intentionally left untouched.\n');
+  console.log("Relative/invalid values were intentionally left untouched.\n");
   process.exit();
 };
 
 runAudit().catch((err) => {
-  console.error('Company logo audit failed:', err);
+  console.error("Company logo audit failed:", err);
   process.exit(1);
 });

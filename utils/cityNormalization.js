@@ -13,6 +13,7 @@
 // is left exactly as the employer typed it.
 // ---------------------------------------------------------------------------
 
+// key operation.
 const key = (value) => String(value ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
 // Alternative spelling -> master Location name. Only single-city spellings.
@@ -39,11 +40,13 @@ export const CITY_SPELLINGS = {
  * @param {string[]} masterNames master Location names
  * @returns {string|null} the corrected master name, or null to leave as-is
  */
+// correctCityName operation.
 export const correctCityName = (city, masterNames = []) => {
   const raw = String(city ?? '');
   const k = key(raw);
   if (!k) return null;
 
+  // byKey operation.
   const byKey = masterNames.filter((name) => key(name) === k);
   if (byKey.length === 1) return byKey[0] === raw ? null : byKey[0];
   if (byKey.length > 1) return null;

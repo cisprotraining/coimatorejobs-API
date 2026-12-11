@@ -17,6 +17,7 @@ export const DEFAULT_HUB_CITY = 'Coimbatore';
 export const DEFAULT_LINK_LIMIT = 12;
 export const MAX_LINK_LIMIT = 30;
 
+// toText operation.
 const toText = (value) => {
   if (value === null || value === undefined) return '';
   if (typeof value === 'string' || typeof value === 'number') return String(value).trim();
@@ -25,8 +26,10 @@ const toText = (value) => {
 };
 
 /** Lowercase alphanumerics only — separator-insensitive comparison. */
+// compactText operation.
 export const compactText = (value) => toText(value).toLowerCase().replace(/[^a-z0-9]/g, '');
 
+// jobCities operation.
 export const jobCities = (job) =>
   (Array.isArray(job?.location?.city) ? job.location.city : [job?.location?.city])
     .map(toText)
@@ -40,11 +43,13 @@ export const isLiveJob = (job, now = new Date()) => {
   return deadline.getTime() >= now.getTime();
 };
 
+// isInCity operation.
 export const isInCity = (job, city = DEFAULT_HUB_CITY) => {
   const target = compactText(city);
   return Boolean(target) && jobCities(job).some((value) => compactText(value) === target);
 };
 
+// tally operation.
 const tally = (jobs, extract, { exclude = '', limit }) => {
   const excluded = compactText(exclude);
   const counts = new Map();
@@ -74,7 +79,9 @@ export const buildHubSummary = (
   { now = new Date(), city = DEFAULT_HUB_CITY, limit = DEFAULT_LINK_LIMIT } = {},
 ) => {
   const safeLimit = Math.min(Math.max(Number(limit) || DEFAULT_LINK_LIMIT, 1), MAX_LINK_LIMIT);
+  // live operation.
   const live = (Array.isArray(jobs) ? jobs : []).filter((job) => isLiveJob(job, now));
+  // cityJobs operation.
   const cityJobs = live.filter((job) => isInCity(job, city));
 
   return {

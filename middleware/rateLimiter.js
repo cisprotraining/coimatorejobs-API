@@ -1,10 +1,10 @@
-import rateLimit from 'express-rate-limit';
+import rateLimit from "express-rate-limit";
 
 // Login rate limiter
 export const loginLimiter = rateLimit({
   windowMs: 10 * 60 * 1000, // 15 minutes
   max: 10, // 5 attempts
-  message: 'Too many login attempts. Please try again after 15 minutes.',
+  message: "Too many login attempts. Please try again after 15 minutes.",
   standardHeaders: true,
   legacyHeaders: false,
 });
@@ -13,7 +13,7 @@ export const loginLimiter = rateLimit({
 export const forgotPasswordLimiter = rateLimit({
   windowMs: 60 * 60 * 1000, // 1 hour
   max: 3, // 3 attempts
-  message: 'Too many password reset requests. Please try again after 1 hour.',
+  message: "Too many password reset requests. Please try again after 1 hour.",
   standardHeaders: true,
   legacyHeaders: false,
 });
@@ -22,7 +22,8 @@ export const forgotPasswordLimiter = rateLimit({
 export const resetPasswordLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 5, // allow 5 requests per 15 minutes
-  message: 'Too many password reset attempts. Please try again after 15 minutes.',
+  message:
+    "Too many password reset attempts. Please try again after 15 minutes.",
   standardHeaders: true,
   legacyHeaders: false,
 });

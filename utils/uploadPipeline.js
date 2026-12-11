@@ -1,3 +1,4 @@
+// Shared file upload validation and cloud storage pipeline
 import multer from "multer";
 import sharp from "sharp";
 import { PutObjectCommand } from "@aws-sdk/client-s3";
@@ -7,6 +8,7 @@ import { BadRequestError } from "./errors.js";
 
 const DEFAULT_MAX_FILE_SIZE = 5 * 1024 * 1024;
 
+// sanitizeFileName operation.
 const sanitizeFileName = (name = "") =>
   String(name || "file")
     .replace(/\.[^.]+$/, "")
@@ -15,11 +17,13 @@ const sanitizeFileName = (name = "") =>
     .replace(/^-|-$/g, "")
     .toLowerCase() || "file";
 
+// getExtension operation.
 const getExtension = (name = "") => {
   const parts = String(name).toLowerCase().split(".");
   return parts.length > 1 ? parts.pop() : "";
 };
 
+// getOutputExtension operation.
 const getOutputExtension = (mimeType = "") => {
   if (mimeType === "image/webp") return "webp";
   if (mimeType === "image/png") return "png";
@@ -29,12 +33,14 @@ const getOutputExtension = (mimeType = "") => {
   return "jpg";
 };
 
+// buildS3Url operation.
 const buildS3Url = (key) => {
   const region = process.env.AWS_REGION || "ap-south-1";
   const bucket = process.env.AWS_S3_BUCKET;
   return `https://${bucket}.s3.${region}.amazonaws.com/${key}`;
 };
 
+// matchesAllowedType operation.
 const matchesAllowedType = (file, allowedTypes = []) => {
   if (!file) return false;
   const mimeType = String(file.mimetype || "").toLowerCase();
@@ -49,12 +55,14 @@ const matchesAllowedType = (file, allowedTypes = []) => {
   });
 };
 
+// createUploadKey operation.
 const createUploadKey = ({ folder, originalName, outputMimeType }) => {
   const safeName = sanitizeFileName(originalName);
   const extension = getOutputExtension(outputMimeType || "");
   return `${folder}/${uuidv4()}-${safeName}.${extension}`;
 };
 
+// uploadBufferToS3 operation.
 const uploadBufferToS3 = async ({ buffer, key, contentType }) => {
   await s3.send(
     new PutObjectCommand({
@@ -73,6 +81,7 @@ const uploadBufferToS3 = async ({ buffer, key, contentType }) => {
   };
 };
 
+// processImageBuffer operation.
 const processImageBuffer = async (file, options = {}) => {
   const {
     maxWidth = 1600,
@@ -93,6 +102,7 @@ const processImageBuffer = async (file, options = {}) => {
     throw new BadRequestError(`Invalid image dimensions: ${file.originalname}`);
   }
 
+  // createBasePipeline operation.
   const createBasePipeline = () =>
     sharp(file.buffer, { failOn: "error" })
       .rotate()
@@ -138,6 +148,7 @@ const processImageBuffer = async (file, options = {}) => {
     throw new BadRequestError(`Failed to process image: ${file.originalname}`);
   }
 
+  // bestCandidate operation.
   const bestCandidate = candidates.reduce((smallest, current) =>
     current.buffer.length < smallest.buffer.length ? current : smallest,
   );
@@ -165,6 +176,7 @@ const processImageBuffer = async (file, options = {}) => {
   };
 };
 
+// toUploadedFileShape operation.
 const toUploadedFileShape = (file, uploadResult, extra = {}) => ({
   ...file,
   ...uploadResult,
@@ -174,6 +186,7 @@ const toUploadedFileShape = (file, uploadResult, extra = {}) => ({
   ...extra,
 });
 
+// processSingleFile operation.
 const processSingleFile = async (file, fieldConfig) => {
   const folder = fieldConfig.folder;
   if (!folder) {
@@ -215,6 +228,7 @@ const processSingleFile = async (file, fieldConfig) => {
   return toUploadedFileShape(file, uploadResult);
 };
 
+// createBaseMulter operation.
 const createBaseMulter = ({ allowedTypes, maxFileSize = DEFAULT_MAX_FILE_SIZE }) =>
   multer({
     storage: multer.memoryStorage(),

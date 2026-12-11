@@ -21,6 +21,7 @@ const SITE = 'https://coimbatorejobs.in';
 process.env.GOOGLE_INDEXING_SITE_URL = SITE;
 
 const silentLogger = { log() {}, warn() {}, error() {} };
+// at operation.
 const at = (minute) => new Date(Date.UTC(2026, 0, 1, 0, minute));
 const past = new Date(Date.now() - 86400000);
 const future = new Date(Date.now() + 86400000);
@@ -49,6 +50,7 @@ test('withdrawal: a URL_UPDATED attempt after the withdrawal means the page came
 // 2. shouldWithdrawJob
 // ===========================================================================
 
+// withSlug operation.
 const withSlug = (overrides) => ({ _id: 'job-1', slug: 'a-job-slug', ...overrides });
 
 test('shouldWithdraw: no slug means no public URL, whatever else is true', () => {
@@ -112,12 +114,14 @@ test('shouldWithdraw: a Closed job already withdrawn, or never announced -> not 
 // 3. Expiry sweep
 // ===========================================================================
 
+// expiredJob operation.
 const expiredJob = (n) => ({
   _id: `id-${String(n).padStart(5, '0')}`,
   slug: `expired-job-${n}`,
   status: 'Published',
   applicationDeadline: past,
 });
+// urlOf operation.
 const urlOf = (job) => `${SITE}/job/${job.slug}`;
 
 /**
@@ -128,19 +132,23 @@ const makeSweep = ({ jobs, logs = new Map(), outcomes = {}, onSubmit } = {}) => 
   const submitted = [];
   const pageCalls = [];
 
+  // findExpiredPage operation.
   const findExpiredPage = async ({ afterId, pageSize }) => {
     pageCalls.push({ afterId, pageSize });
     const start = afterId === null ? 0 : jobs.findIndex((job) => job._id === afterId) + 1;
     return jobs.slice(start, start + pageSize);
   };
+  // findLogs operation.
   const findLogs = async (urls) =>
     new Map(urls.filter((url) => logs.has(url)).map((url) => [url, logs.get(url)]));
+  // submit operation.
   const submit = async (url, options) => {
     submitted.push({ url, ...options });
     onSubmit?.(url);
     return outcomes[url] || { status: 'success', httpStatus: 200 };
   };
 
+  // run operation.
   const run = (options = {}) =>
     sweepExpiredJobs({ findExpiredPage, findLogs, submit, logger: silentLogger, ...options });
 
@@ -148,8 +156,10 @@ const makeSweep = ({ jobs, logs = new Map(), outcomes = {}, onSubmit } = {}) => 
 };
 
 test('sweep: a backlog of withdrawn jobs no longer hides newer expiries (stall regression)', async () => {
+  // withdrawn operation.
   const withdrawn = Array.from({ length: 60 }, (_, i) => expiredJob(i));
   const fresh = [expiredJob(1000), expiredJob(1001), expiredJob(1002)];
+  // logs operation.
   const logs = new Map(withdrawn.map((job) => [urlOf(job), { updatedLog: null, deletedLog: { lastSuccessAt: at(5) } }]));
 
   const sweep = makeSweep({ jobs: [...withdrawn, ...fresh], logs });
@@ -166,6 +176,7 @@ test('sweep: expire -> withdraw -> reopen -> expire again sends URL_DELETED twic
   const url = urlOf(job);
   let clock = 0;
   const logs = new Map();
+  // recordDeletion operation.
   const recordDeletion = (submittedUrl) => {
     const entry = logs.get(submittedUrl) || { updatedLog: null, deletedLog: null };
     entry.deletedLog = { lastSuccessAt: at(++clock) };
@@ -189,6 +200,7 @@ test('sweep: expire -> withdraw -> reopen -> expire again sends URL_DELETED twic
 });
 
 test('sweep: stops reading pages once the batch limit is filled', async () => {
+  // jobs operation.
   const jobs = Array.from({ length: 120 }, (_, i) => expiredJob(i));
   const sweep = makeSweep({ jobs });
   const summary = await sweep.run({ limit: 50, pageSize: 200 });
@@ -199,7 +211,9 @@ test('sweep: stops reading pages once the batch limit is filled', async () => {
 });
 
 test('sweep: maxScan bounds a run that finds nothing to submit', async () => {
+  // jobs operation.
   const jobs = Array.from({ length: 500 }, (_, i) => expiredJob(i));
+  // logs operation.
   const logs = new Map(jobs.map((job) => [urlOf(job), { updatedLog: null, deletedLog: { lastSuccessAt: at(5) } }]));
   const sweep = makeSweep({ jobs, logs });
   const summary = await sweep.run({ pageSize: 40, maxScan: 100 });
@@ -240,8 +254,10 @@ test('sweep: an empty result submits nothing', async () => {
 const JOB_ID = '64b7f0c2a1b2c3d4e5f60718';
 
 /** Stubs JobPost.findById(...).select(...).lean() and runs reindexJob once. */
+// runReindex operation.
 const runReindex = async (job, type) => {
   const original = JobPost.findById;
+  // JobPost findById operation handler.
   JobPost.findById = () => ({ select: () => ({ lean: async () => job }) });
   try {
     let forwarded = null;

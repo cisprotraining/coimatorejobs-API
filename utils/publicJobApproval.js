@@ -7,11 +7,13 @@ export const PUBLIC_JOB_APPROVAL_STATUSES = Object.freeze([
   null,
 ]);
 
+// publicJobApprovalFilter operation.
 export const publicJobApprovalFilter = (filter = {}) => ({
   ...filter,
   jobApprovalStatus: { $in: [...PUBLIC_JOB_APPROVAL_STATUSES] },
 });
 
+// isPublicJobApprovalStatus operation.
 export const isPublicJobApprovalStatus = (status) =>
   status === undefined ||
   status === null ||

@@ -26,11 +26,13 @@ const TOP_LEVEL_FIELDS = [
   "seoKeywords",
 ];
 
+// toPlainObject operation.
 const toPlainObject = (value) => {
   if (!value || typeof value !== "object") return null;
   return typeof value.toObject === "function" ? value.toObject() : value;
 };
 
+// pick operation.
 const pick = (value, keys) => {
   const source = toPlainObject(value);
   if (!source) return undefined;
@@ -41,6 +43,7 @@ const pick = (value, keys) => {
   );
 };
 
+// pickReference operation.
 const pickReference = (value, keys) => {
   if (Array.isArray(value)) {
     return value.map((item) => pick(item, keys)).filter(Boolean);
@@ -48,6 +51,7 @@ const pickReference = (value, keys) => {
   return pick(value, keys);
 };
 
+// toPublicJob operation.
 export const toPublicJob = (job) => {
   const source = toPlainObject(job);
   if (!source) return null;

@@ -10,20 +10,21 @@
 //     never write incorrect values.
 //   - Uses updateOne($set), which does NOT trigger the findOneAndUpdate slug
 //     hook, so slugs remain stable.
-import dotenv from 'dotenv';
-import connectToDatabase from '../database/mongodb.js';
-import JobPost from '../models/jobs.model.js';
+import dotenv from "dotenv";
+import connectToDatabase from "../database/mongodb.js";
+import JobPost from "../models/jobs.model.js";
 
 const LAKH = 100000;
-const ALLOWED_UNITS = ['HOUR', 'DAY', 'WEEK', 'MONTH', 'YEAR'];
+const ALLOWED_UNITS = ["HOUR", "DAY", "WEEK", "MONTH", "YEAR"];
 
 // Best-effort parse of a legacy offeredSalary string into { min, max, currency, unit }.
 // Returns undefined when nothing usable can be derived.
 const parseSalaryString = (raw) => {
-  if (!raw || typeof raw !== 'string') return undefined;
+  if (!raw || typeof raw !== "string") return undefined;
 
   const text = raw.toLowerCase().trim();
-  if (!text || text.includes('negotiable') || text.includes('disclosed')) return undefined;
+  if (!text || text.includes("negotiable") || text.includes("disclosed"))
+    return undefined;
 
   const nums = (text.match(/\d+(?:\.\d+)?/g) || [])
     .map(Number)
@@ -36,10 +37,10 @@ const parseSalaryString = (raw) => {
   const isHourly = /hour|\/\s*hr|\bph\b|per hour/.test(text);
 
   const multiplier = isLPA ? LAKH : 1;
-  let unit = 'YEAR';
-  if (isHourly) unit = 'HOUR';
-  else if (isMonthly) unit = 'MONTH';
-  if (!ALLOWED_UNITS.includes(unit)) unit = 'YEAR';
+  let unit = "YEAR";
+  if (isHourly) unit = "HOUR";
+  else if (isMonthly) unit = "MONTH";
+  if (!ALLOWED_UNITS.includes(unit)) unit = "YEAR";
 
   let min;
   let max;
@@ -63,7 +64,7 @@ const parseSalaryString = (raw) => {
     [min, max] = [max, min];
   }
 
-  const result = { currency: 'INR', unit };
+  const result = { currency: "INR", unit };
   if (min !== undefined) result.min = min;
   if (max !== undefined) result.max = max;
 
@@ -71,6 +72,7 @@ const parseSalaryString = (raw) => {
   return result;
 };
 
+// migrateJobSalaries operation.
 const migrateJobSalaries = async () => {
   dotenv.config();
   await connectToDatabase();
@@ -78,7 +80,7 @@ const migrateJobSalaries = async () => {
   // Idempotent: only consider jobs without a structured salary yet.
   const jobs = await JobPost.find({
     $or: [{ salary: { $exists: false } }, { salary: null }],
-  }).select('_id offeredSalary salary');
+  }).select("_id offeredSalary salary");
 
   let updated = 0;
   let skipped = 0;
@@ -94,17 +96,17 @@ const migrateJobSalaries = async () => {
     await JobPost.updateOne({ _id: job._id }, { $set: { salary: parsed } });
     updated += 1;
     console.log(
-      `Updated job ${job._id}: "${job.offeredSalary}" -> ${JSON.stringify(parsed)}`
+      `Updated job ${job._id}: "${job.offeredSalary}" -> ${JSON.stringify(parsed)}`,
     );
   }
 
   console.log(
-    `Salary migration completed. Updated: ${updated}, skipped (unparseable): ${skipped}, scanned: ${jobs.length}`
+    `Salary migration completed. Updated: ${updated}, skipped (unparseable): ${skipped}, scanned: ${jobs.length}`,
   );
   process.exit();
 };
 
 migrateJobSalaries().catch((err) => {
-  console.error('Job salary migration failed:', err);
+  console.error("Job salary migration failed:", err);
   process.exit(1);
 });

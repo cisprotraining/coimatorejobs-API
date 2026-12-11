@@ -1,3 +1,4 @@
+// Employer resume download usage and audit-log schema
 import mongoose from "mongoose";
 
 const employerResumeDownloadLogSchema = new mongoose.Schema(
@@ -36,14 +37,19 @@ const employerResumeDownloadLogSchema = new mongoose.Schema(
       default: Date.now,
     },
   },
-  { timestamps: true }
+  { timestamps: true },
 );
 
-employerResumeDownloadLogSchema.index({ employer: 1, jobPost: 1, monthKey: 1, downloadedAt: -1 });
+employerResumeDownloadLogSchema.index({
+  employer: 1,
+  jobPost: 1,
+  monthKey: 1,
+  downloadedAt: -1,
+});
 
 const EmployerResumeDownloadLog = mongoose.model(
   "EmployerResumeDownloadLog",
-  employerResumeDownloadLogSchema
+  employerResumeDownloadLogSchema,
 );
 
 export default EmployerResumeDownloadLog;

@@ -1,3 +1,4 @@
+// Employer and company profile management, status, and saved candidate operations
 import mongoose from "mongoose";
 import CompanyProfile from "../models/companyProfile.model.js";
 import CandidateProfile from "../models/candidateProfile.model.js";
@@ -12,48 +13,75 @@ import Homepage from "../models/homepage.model.js";
 import JobPost from "../models/jobs.model.js";
 import Application from "../models/jobApply.model.js";
 import User from "../models/user.model.js";
-import { ForbiddenError, BadRequestError, NotFoundError } from "../utils/errors.js";
-import { sendCompanyProfileStatusEmail, sendSuperadminAlertEmail, sendProfileDeletionEmail } from '../utils/mailer.js';
-import { createNotification, notificationPresets } from '../utils/notificationHelper.js';
-import { SUPERADMIN_EMAIL, THROTTLING_RETRY_DELAY_BASE } from "../config/env.js";
-import Industry from '../models/industry.model.js';
-import FunctionalArea from '../models/functionalArea.model.js';
+import {
+  ForbiddenError,
+  BadRequestError,
+  NotFoundError,
+} from "../utils/errors.js";
+import {
+  sendCompanyProfileStatusEmail,
+  sendSuperadminAlertEmail,
+  sendProfileDeletionEmail,
+} from "../utils/mailer.js";
+import {
+  createNotification,
+  notificationPresets,
+} from "../utils/notificationHelper.js";
+import {
+  SUPERADMIN_EMAIL,
+  THROTTLING_RETRY_DELAY_BASE,
+} from "../config/env.js";
+import Industry from "../models/industry.model.js";
+import FunctionalArea from "../models/functionalArea.model.js";
 import { normalizeEmail } from "../utils/emailValidation.js";
 import { getEffectiveEmployerId } from "../utils/roleHelper.js";
-import { publicJobApprovalFilter } from '../utils/publicJobApproval.js';
-import { PUBLIC_COMPANY_PROFILE_SELECT, toPublicCompanyProfile } from '../utils/publicCompanyProfile.js';
-import fs from 'fs';
-import path from 'path';
-import crypto from 'crypto';
-import { deleteCompanyProfileRelatedData } from '../utils/companyProfileCascade.js';
+import { publicJobApprovalFilter } from "../utils/publicJobApproval.js";
+import {
+  PUBLIC_COMPANY_PROFILE_SELECT,
+  toPublicCompanyProfile,
+} from "../utils/publicCompanyProfile.js";
+import fs from "fs";
+import path from "path";
+import crypto from "crypto";
+import { deleteCompanyProfileRelatedData } from "../utils/companyProfileCascade.js";
 
 const employerController = {};
 const DEFAULT_COMPANY_EMAIL = "hello@coimbatorejobs.in";
 const INTERNAL_EMAIL_SUFFIX = "@internal.coimbatorejobs.in";
 const COMPANY_ID_PREFIX = "CMP";
+
+// Phone number cleanup helpers (trim, and empty becomes undefined for optional ones)
 const normalizePhoneValue = (value = "") => String(value || "").trim();
+// normalizeOptionalPhoneValue operation.
 const normalizeOptionalPhoneValue = (value = "") => {
   const normalized = normalizePhoneValue(value);
   return normalized || undefined;
 };
 
+// Company ID helpers: generate a unique CMP-xxxxxxxx id and add it to old profiles that don't have one
 const buildCompanyId = () =>
   `${COMPANY_ID_PREFIX}-${crypto.randomInt(10000000, 100000000)}`;
 
+// generateUniqueCompanyId operation.
 const generateUniqueCompanyId = async (session = null) => {
   let candidate = buildCompanyId();
 
-  while (await CompanyProfile.exists({ companyId: candidate }).session(session)) {
+  while (
+    await CompanyProfile.exists({ companyId: candidate }).session(session)
+  ) {
     candidate = buildCompanyId();
   }
 
   return candidate;
 };
 
+// ensureCompanyId operation.
 const ensureCompanyId = async (profile, session = null) => {
   if (!profile) return profile;
 
-  const currentCompanyId = String(profile.companyId || "").trim().toUpperCase();
+  const currentCompanyId = String(profile.companyId || "")
+    .trim()
+    .toUpperCase();
   if (currentCompanyId) return profile;
 
   profile.companyId = await generateUniqueCompanyId(session);
@@ -61,15 +89,23 @@ const ensureCompanyId = async (profile, session = null) => {
     await profile.save({ session, validateBeforeSave: false });
   } else if (profile._id) {
     await CompanyProfile.updateOne(
-      { _id: profile._id, $or: [{ companyId: { $exists: false } }, { companyId: "" }, { companyId: null }] },
+      {
+        _id: profile._id,
+        $or: [
+          { companyId: { $exists: false } },
+          { companyId: "" },
+          { companyId: null },
+        ],
+      },
       { $set: { companyId: profile.companyId } },
-      { session }
+      { session },
     );
   }
 
   return profile;
 };
 
+// ensureCompanyIdsForProfiles operation.
 const ensureCompanyIdsForProfiles = async (profiles = []) => {
   for (const profile of profiles) {
     await ensureCompanyId(profile);
@@ -77,41 +113,58 @@ const ensureCompanyIdsForProfiles = async (profiles = []) => {
   return profiles;
 };
 
+// attachDemandCandidateCounts operation.
 const attachDemandCandidateCounts = async (profiles = []) => {
-  const profileList = profiles.map((profile) => (
-    typeof profile.toObject === 'function' ? profile.toObject() : profile
-  ));
+  // profileList operation.
+  const profileList = profiles.map((profile) =>
+    typeof profile.toObject === "function" ? profile.toObject() : profile,
+  );
+  // profileIds operation.
   const profileIds = profileList.map((profile) => profile?._id).filter(Boolean);
-  const employerIds = profileList.map((profile) => profile?.employer).filter(Boolean);
+  const employerIds = profileList
+    .map((profile) => profile?.employer)
+    .filter(Boolean);
 
   if (!profileIds.length) return profileList;
 
   const [counts, activityCounts] = await Promise.all([
     DemandCandidate.aggregate([
       { $match: { companyProfile: { $in: profileIds } } },
-      { $group: { _id: '$companyProfile', count: { $sum: 1 } } },
+      { $group: { _id: "$companyProfile", count: { $sum: 1 } } },
     ]),
     employerIds.length
       ? CandidateEmployerActivity.aggregate([
           { $match: { employer: { $in: employerIds } } },
-          { $group: { _id: '$employer', count: { $sum: 1 } } },
+          { $group: { _id: "$employer", count: { $sum: 1 } } },
         ])
       : [],
   ]);
 
-  const countMap = new Map(counts.map((item) => [item._id.toString(), item.count]));
-  const activityCountMap = new Map(activityCounts.map((item) => [item._id.toString(), item.count]));
+  const countMap = new Map(
+    counts.map((item) => [item._id.toString(), item.count]),
+  );
+  const activityCountMap = new Map(
+    activityCounts.map((item) => [item._id.toString(), item.count]),
+  );
   return profileList.map((profile) => ({
     ...profile,
     demandCandidateCount: countMap.get(profile._id.toString()) || 0,
-    candidateActivityCount: activityCountMap.get(getObjectIdString(profile.employer)) || 0,
+    candidateActivityCount:
+      activityCountMap.get(getObjectIdString(profile.employer)) || 0,
   }));
 };
 
+// normalizeCompanyProfilePhones operation.
 const normalizeCompanyProfilePhones = (profileData = {}) => {
-  const landlineNumber = normalizeOptionalPhoneValue(profileData.landlineNumber);
-  const phoneNumber = normalizePhoneValue(profileData.phoneNumber || profileData.publicPhone || profileData.phone);
-  const hrPhoneNumber = normalizeOptionalPhoneValue(profileData.hrPhoneNumber || profileData.internalPhone);
+  const landlineNumber = normalizeOptionalPhoneValue(
+    profileData.landlineNumber,
+  );
+  const phoneNumber = normalizePhoneValue(
+    profileData.phoneNumber || profileData.publicPhone || profileData.phone,
+  );
+  const hrPhoneNumber = normalizeOptionalPhoneValue(
+    profileData.hrPhoneNumber || profileData.internalPhone,
+  );
 
   return {
     landlineNumber,
@@ -123,12 +176,14 @@ const normalizeCompanyProfilePhones = (profileData = {}) => {
   };
 };
 
+// getObjectIdString operation.
 const getObjectIdString = (value) => {
   if (!value) return "";
   if (value._id) return value._id.toString();
   return value.toString();
 };
 
+// pickLatestDate operation.
 const pickLatestDate = (...values) => {
   const dates = values
     .filter(Boolean)
@@ -138,6 +193,7 @@ const pickLatestDate = (...values) => {
   return new Date(Math.max(...dates.map((date) => date.getTime())));
 };
 
+// parseField operation.
 const parseField = (val) => {
   if (!val) return [];
   if (Array.isArray(val)) return val;
@@ -149,9 +205,11 @@ const parseField = (val) => {
   }
 };
 
+// isInternalEmail operation.
 const isInternalEmail = (email = "") =>
   normalizeEmail(email).endsWith(INTERNAL_EMAIL_SUFFIX);
 
+// resolveCompanyEmailForEmployer operation.
 const resolveCompanyEmailForEmployer = ({ employerUser, requestedEmail }) => {
   const accountEmail = normalizeEmail(employerUser?.email || "");
   const contactEmail = normalizeEmail(employerUser?.contactEmail || "");
@@ -168,6 +226,7 @@ const resolveCompanyEmailForEmployer = ({ employerUser, requestedEmail }) => {
   return DEFAULT_COMPANY_EMAIL;
 };
 
+// normalizeEstablishedSince operation.
 const normalizeEstablishedSince = (value) => {
   if (value === null || value === undefined) return value;
 
@@ -188,16 +247,21 @@ const normalizeEstablishedSince = (value) => {
   return rawValue;
 };
 
-const toSafeString = (value) => String(value ?? '').trim();
+// toSafeString operation.
+const toSafeString = (value) => String(value ?? "").trim();
 
-const escapeRegex = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// escapeRegex operation.
+const escapeRegex = (value) =>
+  String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+// slugifyValue operation.
 const slugifyValue = (value) =>
   toSafeString(value)
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
 
+// createUniqueSlug operation.
 const createUniqueSlug = async (Model, baseValue) => {
   const base = slugifyValue(baseValue) || `custom-${Date.now()}`;
   let candidate = base;
@@ -211,49 +275,65 @@ const createUniqueSlug = async (Model, baseValue) => {
   return candidate;
 };
 
+// resolveIndustryId operation.
 const resolveIndustryId = async (industryValue) => {
   const normalized = toSafeString(industryValue);
   if (!normalized) return null;
 
   if (mongoose.Types.ObjectId.isValid(normalized)) {
-    const found = await Industry.findById(normalized).select('_id');
+    const found = await Industry.findById(normalized).select("_id");
     if (found) return found._id;
   }
 
-  const regex = new RegExp(`^${escapeRegex(normalized)}$`, 'i');
-  const existing = await Industry.findOne({ name: regex }).select('_id');
+  const regex = new RegExp(`^${escapeRegex(normalized)}$`, "i");
+  const existing = await Industry.findOne({ name: regex }).select("_id");
   if (existing) return existing._id;
 
   const slug = await createUniqueSlug(Industry, normalized);
-  const created = await Industry.create({ name: normalized, slug, isActive: true });
+  const created = await Industry.create({
+    name: normalized,
+    slug,
+    isActive: true,
+  });
   return created._id;
 };
 
-const resolveFunctionalAreaIds = async (functionalAreasInput, industryId = null) => {
-  const values = parseField(functionalAreasInput).map((value) => toSafeString(value)).filter(Boolean);
+const resolveFunctionalAreaIds = async (
+  functionalAreasInput,
+  industryId = null,
+) => {
+  const values = parseField(functionalAreasInput)
+    .map((value) => toSafeString(value))
+    .filter(Boolean);
   if (!values.length) return [];
 
   const ids = [];
   for (const value of values) {
     if (mongoose.Types.ObjectId.isValid(value)) {
-      const found = await FunctionalArea.findById(value).select('_id');
+      const found = await FunctionalArea.findById(value).select("_id");
       if (found) {
         ids.push(found._id);
         continue;
       }
     }
 
-    const regex = new RegExp(`^${escapeRegex(value)}$`, 'i');
+    const regex = new RegExp(`^${escapeRegex(value)}$`, "i");
     let existing = null;
 
     if (industryId) {
-      existing = await FunctionalArea.findOne({ name: regex, industry: industryId }).select('_id');
+      existing = await FunctionalArea.findOne({
+        name: regex,
+        industry: industryId,
+      }).select("_id");
     }
     if (!existing) {
-      existing = await FunctionalArea.findOne({ name: regex, isGlobal: true }).select('_id');
+      existing = await FunctionalArea.findOne({
+        name: regex,
+        isGlobal: true,
+      }).select("_id");
     }
     if (!existing) {
-      existing = await FunctionalArea.findOne({ name: regex }).select('_id');
+      existing = await FunctionalArea.findOne({ name: regex }).select("_id");
     }
     if (existing) {
       ids.push(existing._id);
@@ -273,7 +353,6 @@ const resolveFunctionalAreaIds = async (functionalAreasInput, industryId = null)
 
   return Array.from(new Set(ids.map((id) => String(id))));
 };
-
 
 /**
  * Retrieves all company profiles (accessible to admins and superadmins)
@@ -315,32 +394,34 @@ const resolveFunctionalAreaIds = async (functionalAreasInput, industryId = null)
 // old get all compnay profile without industry population
 employerController.getAllCompanyProfiles = async (req, res, next) => {
   try {
-    const isAdminViewer = ['hr-admin', 'superadmin'].includes(req.user?.role);
+    const isAdminViewer = ["hr-admin", "superadmin"].includes(req.user?.role);
     const profileQuery = isAdminViewer
-      ? CompanyProfile.find().select('-__v')
-      : CompanyProfile.find({ status: 'approved', allowInSearch: true })
-        .select(PUBLIC_COMPANY_PROFILE_SELECT);
+      ? CompanyProfile.find().select("-__v")
+      : CompanyProfile.find({ status: "approved", allowInSearch: true }).select(
+          PUBLIC_COMPANY_PROFILE_SELECT,
+        );
     const profiles = await profileQuery
-      .populate('industry', 'name')
-      .populate('functionalAreas', 'name');
+      .populate("industry", "name")
+      .populate("functionalAreas", "name");
 
     if (isAdminViewer) await ensureCompanyIdsForProfiles(profiles);
     const profileDataList = isAdminViewer
       ? await attachDemandCandidateCounts(profiles)
       : profiles.map((profile) => profile.toObject());
     const openJobCounts = await JobPost.aggregate([
-        {
-          $match: {
-            companyProfile: { $in: profiles.map((profile) => profile._id) },
-            status: 'Published',
-            applicationDeadline: { $gte: new Date() },
-          },
+      {
+        $match: {
+          companyProfile: { $in: profiles.map((profile) => profile._id) },
+          status: "Published",
+          applicationDeadline: { $gte: new Date() },
         },
-        { $group: { _id: '$companyProfile', count: { $sum: 1 } } },
-      ]);
+      },
+      { $group: { _id: "$companyProfile", count: { $sum: 1 } } },
+    ]);
     const openJobCountByCompany = new Map(
-      openJobCounts.map((item) => [item._id.toString(), item.count])
+      openJobCounts.map((item) => [item._id.toString(), item.count]),
     );
+    // profilesWithJobCounts operation.
     const profilesWithJobCounts = profileDataList.map((profile) => ({
       ...profile,
       openJobsCount: openJobCountByCompany.get(profile._id.toString()) || 0,
@@ -351,13 +432,12 @@ employerController.getAllCompanyProfiles = async (req, res, next) => {
 
     return res.status(200).json({
       success: true,
-      profiles: publicProfiles
+      profiles: publicProfiles,
     });
   } catch (error) {
     next(error);
   }
 };
-
 
 /**
  * Creates a company profile for an authenticated employer, hr-admin, or superadmin
@@ -365,6 +445,7 @@ employerController.getAllCompanyProfiles = async (req, res, next) => {
  * @param {Object} res - Response object to send back the result
  * @param {Function} next - Next middleware function
  */
+// employerController createCompanyProfile operation handler.
 employerController.createCompanyProfile = async (req, res, next) => {
   try {
     const { role, id: loggedInUserId } = req.user;
@@ -389,12 +470,15 @@ employerController.createCompanyProfile = async (req, res, next) => {
      * superadmin → same as hr-admin
      */
 
-     // Resolve employerId correctly
-    let employerId = role === 'employer' ? getEffectiveEmployerId(req.user) : loggedInUserId;
-    
-    if (['hr-admin', 'superadmin'].includes(role)) {
+    // Resolve employerId correctly
+    let employerId =
+      role === "employer" ? getEffectiveEmployerId(req.user) : loggedInUserId;
+
+    if (["hr-admin", "superadmin"].includes(role)) {
       if (!profileData.employerId.toString()) {
-        throw new BadRequestError('employerId is required for HR-Admin or Superadmin');
+        throw new BadRequestError(
+          "employerId is required for HR-Admin or Superadmin",
+        );
       }
       employerId = profileData.employerId;
     }
@@ -420,63 +504,93 @@ employerController.createCompanyProfile = async (req, res, next) => {
      */
     const employerUser = await User.findById(employerId);
     if (!employerUser) {
-      throw new BadRequestError('Employer not found');
+      throw new BadRequestError("Employer not found");
     }
 
-    if (employerUser.role !== 'employer') {
-      throw new BadRequestError('Provided user is not an employer');
+    if (employerUser.role !== "employer") {
+      throw new BadRequestError("Provided user is not an employer");
     }
 
     const industryId = await resolveIndustryId(industry);
-    if (!industryId) throw new BadRequestError('Invalid Industry');
+    if (!industryId) throw new BadRequestError("Invalid Industry");
 
     const faIds = await resolveFunctionalAreaIds(functionalAreas, industryId);
-    
+
     // Prevent duplicate company for same employer (business rule)
-    const existingProfile = await CompanyProfile.findOne({ employer: employerId });
+    const existingProfile = await CompanyProfile.findOne({
+      employer: employerId,
+    });
     if (existingProfile) {
-      throw new BadRequestError('Company profile already exists for this employer');
+      throw new BadRequestError(
+        "Company profile already exists for this employer",
+      );
     }
 
     // console.log("rgrdddddddd", existingProfile, employerUser);
-    
 
-    const { 
-      companyName, email, website, establishedSince, 
-      teamSize, categories, allowInSearch, description, 
-      socialMedia, location, companyType, companyGSTIN, panNo, culture, 
-      revenue, founders, branches, isHiring
+    const {
+      companyName,
+      email,
+      website,
+      establishedSince,
+      teamSize,
+      categories,
+      allowInSearch,
+      description,
+      socialMedia,
+      location,
+      companyType,
+      companyGSTIN,
+      panNo,
+      culture,
+      revenue,
+      founders,
+      branches,
+      isHiring,
     } = profileData;
     const phoneValues = normalizeCompanyProfilePhones(profileData);
-    const normalizedEstablishedSince = normalizeEstablishedSince(establishedSince);
+    const normalizedEstablishedSince =
+      normalizeEstablishedSince(establishedSince);
     const requestedCompanyEmail = normalizeEmail(email || "");
     const resolvedCompanyEmail = resolveCompanyEmailForEmployer({
       employerUser,
       requestedEmail: requestedCompanyEmail,
     });
 
-    const normalizedCompanyGSTIN = typeof companyGSTIN === 'string' ? companyGSTIN.trim().toUpperCase() : '';
-    const normalizedPanNo = typeof panNo === 'string' ? panNo.trim().toUpperCase() : '';
+    const normalizedCompanyGSTIN =
+      typeof companyGSTIN === "string" ? companyGSTIN.trim().toUpperCase() : "";
+    const normalizedPanNo =
+      typeof panNo === "string" ? panNo.trim().toUpperCase() : "";
 
     // Validate required fields
-    // const requiredFields = ['companyName', 'email', 'phone', 'establishedSince', 
+    // const requiredFields = ['companyName', 'email', 'phone', 'establishedSince',
     //                        'teamSize', 'categories', 'description', 'industry', 'companyType'];
 
-    const requiredFields = ['companyName', 'phoneNumber', 'establishedSince',
-    'teamSize', 'description'];
-    
-    const missingFields = requiredFields.filter(field => {
-      if (field === 'phoneNumber') return !phoneValues[field];
+    const requiredFields = [
+      "companyName",
+      "phoneNumber",
+      "establishedSince",
+      "teamSize",
+      "description",
+    ];
+
+    // missingFields operation.
+    const missingFields = requiredFields.filter((field) => {
+      if (field === "phoneNumber") return !phoneValues[field];
       return !profileData[field];
     });
     if (missingFields.length > 0) {
-      throw new BadRequestError(`Missing required fields: ${missingFields.join(', ')}`);
+      throw new BadRequestError(
+        `Missing required fields: ${missingFields.join(", ")}`,
+      );
     }
 
     // Determine initial status. Employer access-management sub accounts act
     // for the owner employer, so profiles they create are owner-approved.
-    const isEmployerAccessAccount = role === 'employer' && Boolean(req.user.parentEmployer);
-    const shouldAutoApproveProfile = ['hr-admin', 'superadmin'].includes(role) || isEmployerAccessAccount;
+    const isEmployerAccessAccount =
+      role === "employer" && Boolean(req.user.parentEmployer);
+    const shouldAutoApproveProfile =
+      ["hr-admin", "superadmin"].includes(role) || isEmployerAccessAccount;
 
     // Handle file uploads
     const files = req.files || {};
@@ -493,7 +607,7 @@ employerController.createCompanyProfile = async (req, res, next) => {
       employer: employerId,
       createdBy: loggedInUserId, // HR/Admin or Employer
 
-      status: shouldAutoApproveProfile ? 'approved' : 'pending',
+      status: shouldAutoApproveProfile ? "approved" : "pending",
       approvedBy: shouldAutoApproveProfile ? loggedInUserId : null,
       approvedAt: shouldAutoApproveProfile ? new Date() : null,
 
@@ -516,16 +630,23 @@ employerController.createCompanyProfile = async (req, res, next) => {
       categories: Array.isArray(categories) ? categories : [categories],
       allowInSearch: allowInSearch !== undefined ? allowInSearch : true,
       description,
-      socialMedia: typeof socialMedia === 'string' ? JSON.parse(socialMedia) : (socialMedia || {}),
-      location: typeof location === 'string' ? JSON.parse(location) : (location || {}),
+      socialMedia:
+        typeof socialMedia === "string"
+          ? JSON.parse(socialMedia)
+          : socialMedia || {},
+      location:
+        typeof location === "string" ? JSON.parse(location) : location || {},
       companyType,
-      culture: typeof culture === 'string' ? JSON.parse(culture) : (culture || []),
+      culture:
+        typeof culture === "string" ? JSON.parse(culture) : culture || [],
       revenue,
-      founders: typeof founders === 'string' ? JSON.parse(founders) : (founders || []),
-      branches: typeof branches === 'string' ? JSON.parse(branches) : (branches || []),
+      founders:
+        typeof founders === "string" ? JSON.parse(founders) : founders || [],
+      branches:
+        typeof branches === "string" ? JSON.parse(branches) : branches || [],
       isHiring: isHiring !== undefined ? isHiring : false,
       logo,
-      coverImage
+      coverImage,
     });
 
     await newProfile.save();
@@ -546,47 +667,46 @@ employerController.createCompanyProfile = async (req, res, next) => {
 
     // Send notification email to employer about profile status
     const recipientEmail = employerUser.isSystemGeneratedEmail
-      ? (employerUser.contactEmail || DEFAULT_COMPANY_EMAIL)
+      ? employerUser.contactEmail || DEFAULT_COMPANY_EMAIL
       : employerUser.email;
 
-      await sendCompanyProfileStatusEmail({
+    await sendCompanyProfileStatusEmail({
       recipient: recipientEmail,
       name: employerUser.name,
       companyName: newProfile.companyName,
       status: newProfile.status,
-      dashboardUrl: `${process.env.FRONTEND_URL}employer-dashboard/dashboard`
+      dashboardUrl: `${process.env.FRONTEND_URL}employer-dashboard/dashboard`,
     });
     const createdCompanyStatusLabel =
       newProfile.status.charAt(0).toUpperCase() + newProfile.status.slice(1);
-    await createNotification(employerUser._id, 'profile_update', {
+    await createNotification(employerUser._id, "profile_update", {
       ...notificationPresets.profileUpdate(
-        `Your company profile "${newProfile.companyName}" is currently ${newProfile.status}.`
+        `Your company profile "${newProfile.companyName}" is currently ${newProfile.status}.`,
       ),
       title: `Company Profile Status: ${createdCompanyStatusLabel}`,
-      actionUrl: '/employers-dashboard/company-profile',
-      icon: newProfile.status === 'approved' ? 'la-check-circle' : 'la-clock-o',
-      color: newProfile.status === 'approved' ? '#22c55e' : '#f59e0b',
+      actionUrl: "/employers-dashboard/company-profile",
+      icon: newProfile.status === "approved" ? "la-check-circle" : "la-clock-o",
+      color: newProfile.status === "approved" ? "#22c55e" : "#f59e0b",
     });
 
-      // WAIT 6 SECONDS (Mailtrap throttle workaround)
-    await new Promise(resolve => setTimeout(resolve, 8000)); //remove when in production
+    // WAIT 6 SECONDS (Mailtrap throttle workaround)
+    await new Promise((resolve) => setTimeout(resolve, 8000)); //remove when in production
 
     // Alert superadmin
     await sendSuperadminAlertEmail({
       superadminEmail: SUPERADMIN_EMAIL,
-      eventType: 'create_profile',
+      eventType: "create_profile",
       userEmail: recipientEmail,
-      userRole: 'employer',
-      message: `New company profile created for ${recipientEmail} by ${loggedInUserId}`
+      userRole: "employer",
+      message: `New company profile created for ${recipientEmail} by ${loggedInUserId}`,
     });
 
     return res.status(201).json({
       success: true,
-      message: 'Company profile created successfully',
-      profile: newProfile
+      message: "Company profile created successfully",
+      profile: newProfile,
     });
   } catch (error) {
-
     // Cleanup uploaded files if an error occurs after upload
     // if (req.files) {
     //   const files = req.files;
@@ -614,42 +734,45 @@ employerController.createCompanyProfile = async (req, res, next) => {
  * Superadmin:
  *  - Sees all pending company profiles
  */
+// employerController getPendingCompanyProfiles operation handler.
 employerController.getPendingCompanyProfiles = async (req, res, next) => {
   try {
-    const { page = 1, limit = 10, status = 'pending' } = req.query;
-    const normalizedStatus = String(status || 'pending').trim().toLowerCase();
+    const { page = 1, limit = 10, status = "pending" } = req.query;
+    const normalizedStatus = String(status || "pending")
+      .trim()
+      .toLowerCase();
 
-    const allowedStatuses = ['pending', 'approved', 'rejected', 'all'];
+    const allowedStatuses = ["pending", "approved", "rejected", "all"];
     if (!allowedStatuses.includes(normalizedStatus)) {
-      throw new BadRequestError('Invalid status filter');
+      throw new BadRequestError("Invalid status filter");
     }
 
     const filter = {};
-    if (normalizedStatus === 'pending') {
+    if (normalizedStatus === "pending") {
       filter.$or = [
-        { status: 'pending' },
+        { status: "pending" },
         { status: { $exists: false } },
         { status: null },
       ];
-    } else if (normalizedStatus !== 'all') {
+    } else if (normalizedStatus !== "all") {
       filter.status = normalizedStatus;
     }
 
-    const user = await User.findById(req.user.id).select('role employerIds');
+    const user = await User.findById(req.user.id).select("role employerIds");
     if (!user) {
-      return res.status(401).json({ message: 'User not found' });
+      return res.status(401).json({ message: "User not found" });
     }
 
     // Fetch pending company profiles
     const profiles = await CompanyProfile.find(filter)
-      .populate('employer', 'name email')     // ref: 'User'
-      .populate('createdBy', 'name email')    // ref: 'User'
-      .populate('industry', 'name')
-      .populate('functionalAreas', 'name')
+      .populate("employer", "name email") // ref: 'User'
+      .populate("createdBy", "name email") // ref: 'User'
+      .populate("industry", "name")
+      .populate("functionalAreas", "name")
       .sort({ createdAt: -1 })
       .skip((page - 1) * Number(limit))
       .limit(Number(limit))
-      .select('-__v');
+      .select("-__v");
     await ensureCompanyIdsForProfiles(profiles);
 
     // Total count for pagination
@@ -670,7 +793,6 @@ employerController.getPendingCompanyProfiles = async (req, res, next) => {
   }
 };
 
-
 /**
  * Get all company profiles (Admin / Superadmin)
  */
@@ -690,7 +812,6 @@ employerController.getPendingCompanyProfiles = async (req, res, next) => {
 //   }
 // };
 
-
 //new update company profile after next js check
 // Update company profile
 employerController.updateCompanyProfile = async (req, res, next) => {
@@ -701,7 +822,7 @@ employerController.updateCompanyProfile = async (req, res, next) => {
     // const updateData = req.body.data ? JSON.parse(req.body.data) : {};
     const files = req.files || {};
 
-// Parse updateData from req.body.data if it exists
+    // Parse updateData from req.body.data if it exists
     let updateData = {};
     if (req.body.data) {
       try {
@@ -714,14 +835,16 @@ employerController.updateCompanyProfile = async (req, res, next) => {
     }
 
     const effectiveEmployerId = getEffectiveEmployerId(user);
-    const loggedInUserId = typeof effectiveEmployerId === 'object' && effectiveEmployerId.toHexString ? effectiveEmployerId.toHexString() : effectiveEmployerId?.toString();
+    const loggedInUserId =
+      typeof effectiveEmployerId === "object" && effectiveEmployerId.toHexString
+        ? effectiveEmployerId.toHexString()
+        : effectiveEmployerId?.toString();
 
     // Find the profile by ID
     const profile = await CompanyProfile.findById(profileId);
     if (!profile) {
-      throw new NotFoundError('Company profile not found');
+      throw new NotFoundError("Company profile not found");
     }
-
 
     /**
      * Permission rules
@@ -731,20 +854,24 @@ employerController.updateCompanyProfile = async (req, res, next) => {
      * superadmin → can update any profile
      */
     const profileOwnerId = profile.employer?.toString();
-    const isSuperAdmin = user.role === 'superadmin' || user.role === 'hr-admin'; // hr-admin and superadmin can edit any profile
+    const isSuperAdmin = user.role === "superadmin" || user.role === "hr-admin"; // hr-admin and superadmin can edit any profile
     const isOwner = loggedInUserId === profileOwnerId;
 
     if (!isSuperAdmin && !isOwner) {
-      throw new ForbiddenError('You do not have permission to update this profile');
+      throw new ForbiddenError(
+        "You do not have permission to update this profile",
+      );
     }
 
     // Employer restriction
     // Additional check: Employers can only edit APPROVED profiles
-    if (user.role === 'employer' && profile.status !== 'approved' ) {
-      throw new ForbiddenError('Company profile must be approved before editing' );
+    if (user.role === "employer" && profile.status !== "approved") {
+      throw new ForbiddenError(
+        "Company profile must be approved before editing",
+      );
     }
 
-     /**
+    /**
      * Prevent sensitive fields from being updated
      * -----------------------------------------------
      * Approval & ownership fields must be immutable here
@@ -757,23 +884,50 @@ employerController.updateCompanyProfile = async (req, res, next) => {
     delete updateData.employer;
 
     const hasPhoneUpdate =
-      Object.prototype.hasOwnProperty.call(updateData, 'landlineNumber') ||
-      Object.prototype.hasOwnProperty.call(updateData, 'phoneNumber') ||
-      Object.prototype.hasOwnProperty.call(updateData, 'hrPhoneNumber') ||
-      Object.prototype.hasOwnProperty.call(updateData, 'publicPhone') ||
-      Object.prototype.hasOwnProperty.call(updateData, 'phone') ||
-      Object.prototype.hasOwnProperty.call(updateData, 'internalPhone');
+      Object.prototype.hasOwnProperty.call(updateData, "landlineNumber") ||
+      Object.prototype.hasOwnProperty.call(updateData, "phoneNumber") ||
+      Object.prototype.hasOwnProperty.call(updateData, "hrPhoneNumber") ||
+      Object.prototype.hasOwnProperty.call(updateData, "publicPhone") ||
+      Object.prototype.hasOwnProperty.call(updateData, "phone") ||
+      Object.prototype.hasOwnProperty.call(updateData, "internalPhone");
     if (hasPhoneUpdate) {
       const phoneValues = normalizeCompanyProfilePhones({
-        phone: Object.prototype.hasOwnProperty.call(updateData, 'phone') ? updateData.phone : profile.phone,
-        publicPhone: Object.prototype.hasOwnProperty.call(updateData, 'publicPhone') ? updateData.publicPhone : (profile.publicPhone || profile.phone),
-        internalPhone: Object.prototype.hasOwnProperty.call(updateData, 'internalPhone') ? updateData.internalPhone : profile.internalPhone,
-        landlineNumber: Object.prototype.hasOwnProperty.call(updateData, 'landlineNumber') ? updateData.landlineNumber : profile.landlineNumber,
-        phoneNumber: Object.prototype.hasOwnProperty.call(updateData, 'phoneNumber') ? updateData.phoneNumber : (profile.phoneNumber || profile.publicPhone || profile.phone),
-        hrPhoneNumber: Object.prototype.hasOwnProperty.call(updateData, 'hrPhoneNumber') ? updateData.hrPhoneNumber : (profile.hrPhoneNumber || profile.internalPhone),
+        phone: Object.prototype.hasOwnProperty.call(updateData, "phone")
+          ? updateData.phone
+          : profile.phone,
+        publicPhone: Object.prototype.hasOwnProperty.call(
+          updateData,
+          "publicPhone",
+        )
+          ? updateData.publicPhone
+          : profile.publicPhone || profile.phone,
+        internalPhone: Object.prototype.hasOwnProperty.call(
+          updateData,
+          "internalPhone",
+        )
+          ? updateData.internalPhone
+          : profile.internalPhone,
+        landlineNumber: Object.prototype.hasOwnProperty.call(
+          updateData,
+          "landlineNumber",
+        )
+          ? updateData.landlineNumber
+          : profile.landlineNumber,
+        phoneNumber: Object.prototype.hasOwnProperty.call(
+          updateData,
+          "phoneNumber",
+        )
+          ? updateData.phoneNumber
+          : profile.phoneNumber || profile.publicPhone || profile.phone,
+        hrPhoneNumber: Object.prototype.hasOwnProperty.call(
+          updateData,
+          "hrPhoneNumber",
+        )
+          ? updateData.hrPhoneNumber
+          : profile.hrPhoneNumber || profile.internalPhone,
       });
       if (!phoneValues.phoneNumber) {
-        throw new BadRequestError('Phone Number is required');
+        throw new BadRequestError("Phone Number is required");
       }
       updateData.phone = phoneValues.phone;
       updateData.publicPhone = phoneValues.publicPhone;
@@ -783,7 +937,8 @@ employerController.updateCompanyProfile = async (req, res, next) => {
       updateData.hrPhoneNumber = phoneValues.hrPhoneNumber;
     }
 
-    const shouldRemoveLogo = updateData.removeLogo === true || updateData.removeLogo === 'true';
+    const shouldRemoveLogo =
+      updateData.removeLogo === true || updateData.removeLogo === "true";
     delete updateData.removeLogo;
 
     // Handle file uploads only if provided
@@ -814,7 +969,6 @@ employerController.updateCompanyProfile = async (req, res, next) => {
       updateData.coverImage = files.coverImage[0].location; // S3 URL
     }
 
-
     //  Parse JSON fields
     // const jsonFields = ['socialMedia', 'location', 'culture', 'founders', 'branches'];
     // jsonFields.forEach(field => {
@@ -829,29 +983,35 @@ employerController.updateCompanyProfile = async (req, res, next) => {
 
     const resolvedIndustryId = updateData.industry
       ? await resolveIndustryId(updateData.industry)
-      : (profile.industry?._id || profile.industry || null);
+      : profile.industry?._id || profile.industry || null;
 
     if (updateData.industry) {
-      if (!resolvedIndustryId) throw new BadRequestError('Invalid Industry');
+      if (!resolvedIndustryId) throw new BadRequestError("Invalid Industry");
       updateData.industry = resolvedIndustryId;
     }
 
     if (updateData.functionalAreas) {
-      const faIds = await resolveFunctionalAreaIds(updateData.functionalAreas, resolvedIndustryId);
+      const faIds = await resolveFunctionalAreaIds(
+        updateData.functionalAreas,
+        resolvedIndustryId,
+      );
       updateData.functionalAreas = faIds;
     }
 
-    if (typeof updateData.companyGSTIN === 'string') {
+    if (typeof updateData.companyGSTIN === "string") {
       updateData.companyGSTIN = updateData.companyGSTIN.trim().toUpperCase();
     }
-    if (typeof updateData.panNo === 'string') {
+    if (typeof updateData.panNo === "string") {
       updateData.panNo = updateData.panNo.trim().toUpperCase();
     }
 
     const employerUser = await User.findById(profile.employer).select(
-      "email contactEmail isSystemGeneratedEmail"
+      "email contactEmail isSystemGeneratedEmail",
     );
-    const requestedUpdateEmail = Object.prototype.hasOwnProperty.call(updateData, "email")
+    const requestedUpdateEmail = Object.prototype.hasOwnProperty.call(
+      updateData,
+      "email",
+    )
       ? normalizeEmail(updateData.email || "")
       : normalizeEmail(profile.email || "");
     const resolvedCompanyEmail = resolveCompanyEmailForEmployer({
@@ -859,8 +1019,10 @@ employerController.updateCompanyProfile = async (req, res, next) => {
       requestedEmail: requestedUpdateEmail,
     });
     updateData.email = resolvedCompanyEmail;
-    if (Object.prototype.hasOwnProperty.call(updateData, 'establishedSince')) {
-      updateData.establishedSince = normalizeEstablishedSince(updateData.establishedSince);
+    if (Object.prototype.hasOwnProperty.call(updateData, "establishedSince")) {
+      updateData.establishedSince = normalizeEstablishedSince(
+        updateData.establishedSince,
+      );
     }
 
     //  Handle categories array
@@ -874,7 +1036,7 @@ employerController.updateCompanyProfile = async (req, res, next) => {
     const updatedProfile = await CompanyProfile.findByIdAndUpdate(
       profileId,
       { $set: updateData },
-      { new: true, runValidators: true }
+      { new: true, runValidators: true },
     );
 
     /**
@@ -889,8 +1051,8 @@ employerController.updateCompanyProfile = async (req, res, next) => {
 
     return res.status(200).json({
       success: true,
-      message: 'Company profile updated successfully',
-      profile: updatedProfile
+      message: "Company profile updated successfully",
+      profile: updatedProfile,
     });
   } catch (error) {
     //  Cleanup uploaded files if an error occurs
@@ -910,7 +1072,6 @@ employerController.updateCompanyProfile = async (req, res, next) => {
   }
 };
 
-
 // Get company profile
 employerController.getCompanyProfile = async (req, res, next) => {
   try {
@@ -918,16 +1079,16 @@ employerController.getCompanyProfile = async (req, res, next) => {
     const { role, id: loggedInUserId } = req.user;
 
     const profile = await CompanyProfile.findById(profileId)
-    .populate('industry', 'name')
-    .populate('functionalAreas', 'name');
+      .populate("industry", "name")
+      .populate("functionalAreas", "name");
     if (!profile) {
-      throw new NotFoundError('Company profile not found');
+      throw new NotFoundError("Company profile not found");
     }
     await ensureCompanyId(profile);
 
     const profileOwnerId = profile.employer.toString();
     const isOwner = loggedInUserId.toString() === profileOwnerId;
-    const isAdmin = ['hr-admin', 'superadmin'].includes(role);
+    const isAdmin = ["hr-admin", "superadmin"].includes(role);
 
     /**
      * Visibility rules
@@ -947,46 +1108,51 @@ employerController.getCompanyProfile = async (req, res, next) => {
     // employer (others)  → ❌ not allowed
     // hr-admin/superadmin→ always allowed
 
-    if (role === 'employer' && !isOwner) {
-      throw new ForbiddenError('Access denied');
+    if (role === "employer" && !isOwner) {
+      throw new ForbiddenError("Access denied");
     }
 
-    if (role === 'candidate' && profile.status !== 'approved') {
-      throw new ForbiddenError('Company profile is not approved yet');
+    if (role === "candidate" && profile.status !== "approved") {
+      throw new ForbiddenError("Company profile is not approved yet");
     }
 
     // 🔐 Get employer user to check confidentiality
-    const employerUser = await User.findById(profile.employer).select('isSystemGeneratedEmail');
+    const employerUser = await User.findById(profile.employer).select(
+      "isSystemGeneratedEmail",
+    );
 
     let profileData = profile.toObject();
-    profileData.phoneNumber = profileData.phoneNumber || profileData.publicPhone || profileData.phone || "";
-    profileData.hrPhoneNumber = profileData.hrPhoneNumber || profileData.internalPhone || "";
+    profileData.phoneNumber =
+      profileData.phoneNumber ||
+      profileData.publicPhone ||
+      profileData.phone ||
+      "";
+    profileData.hrPhoneNumber =
+      profileData.hrPhoneNumber || profileData.internalPhone || "";
     profileData.landlineNumber = profileData.landlineNumber || "";
     profileData.publicPhone = profileData.phoneNumber;
     profileData.internalPhone = profileData.hrPhoneNumber;
     profileData.phone = profileData.publicPhone;
 
-     /**
+    /**
      * 🔒 Confidential Masking Logic
      * ---------------------------------
      * If employer is confidential AND
      * viewer is not owner/admin
      */
     if (employerUser?.isSystemGeneratedEmail) {
+      const isPrivilegedViewer = isAdmin || isOwner;
 
-        const isPrivilegedViewer = isAdmin || isOwner;
-
-        if (!isPrivilegedViewer) {
-          // Mask for candidate + hr-admin
-          profileData.email = "info@cisproservices.com";
-          profileData.phoneNumber = "9361755131";
-          profileData.publicPhone = profileData.phoneNumber;
-          profileData.phone = profileData.publicPhone;
-        } else {
-          // Show real HR contact email to owner or superadmin
-          profileData.email = employerUser.contactEmail || profileData.email;
-        }
-
+      if (!isPrivilegedViewer) {
+        // Mask for candidate + hr-admin
+        profileData.email = "info@cisproservices.com";
+        profileData.phoneNumber = "9361755131";
+        profileData.publicPhone = profileData.phoneNumber;
+        profileData.phone = profileData.publicPhone;
+      } else {
+        // Show real HR contact email to owner or superadmin
+        profileData.email = employerUser.contactEmail || profileData.email;
+      }
     }
 
     if (!isAdmin && !isOwner) {
@@ -994,24 +1160,24 @@ employerController.getCompanyProfile = async (req, res, next) => {
     }
 
     // Count active jobs for this company
-    const activeJobsCount = await JobPost.countDocuments(publicJobApprovalFilter({
-      companyProfile: profileId,
-      status: 'Published',
-      applicationDeadline: { $gte: new Date() }
-    }));
+    const activeJobsCount = await JobPost.countDocuments(
+      publicJobApprovalFilter({
+        companyProfile: profileId,
+        status: "Published",
+        applicationDeadline: { $gte: new Date() },
+      }),
+    );
 
     return res.status(200).json({
       success: true,
       profile: profileData,
-      activeJobsCount
+      activeJobsCount,
     });
-
   } catch (error) {
     next(error);
   }
 };
 
-
 /**
  * Retrieves company profiles for the logged-in employer
  * @param {Object} req - Request object, with authenticated user info in req.user
@@ -1024,16 +1190,16 @@ employerController.getCompanyProfile = async (req, res, next) => {
  * @param {Object} res - Response object to send the result
  * @param {Function} next - Next middleware function for error handling
  */
+// employerController getCompanyProfilesForEmployer operation handler.
 employerController.getCompanyProfilesForEmployer = async (req, res, next) => {
   try {
     const employerId = getEffectiveEmployerId(req.user); // safe fallback
 
     // Fetch only company profiles that belong to this employer and POPULATE references
-    const profiles = await CompanyProfile
-      .find({ employer: employerId })
-      .populate('industry', 'name')           //  POPULATE INDUSTRY NAME
-      .populate('functionalAreas', 'name')    //  POPULATE FUNCTIONAL AREAS
-      .select('-__v');
+    const profiles = await CompanyProfile.find({ employer: employerId })
+      .populate("industry", "name") //  POPULATE INDUSTRY NAME
+      .populate("functionalAreas", "name") //  POPULATE FUNCTIONAL AREAS
+      .select("-__v");
 
     await ensureCompanyIdsForProfiles(profiles);
 
@@ -1055,15 +1221,13 @@ employerController.getCompanyProfilesForEmployer = async (req, res, next) => {
   }
 };
 
-
-
-
 /**
  * Deletes a company profile and associated files
  * @param {Object} req - Request object containing profile ID and user info
  * @param {Object} res - Response object to send back the result
  * @param {Function} next - Next middleware function
  */
+// employerController deleteCompanyProfile operation handler.
 employerController.deleteCompanyProfile = async (req, res, next) => {
   try {
     const user = req.user;
@@ -1072,30 +1236,35 @@ employerController.deleteCompanyProfile = async (req, res, next) => {
     // Find the profile by ID
     const profile = await CompanyProfile.findById(profileId);
     if (!profile) {
-      throw new NotFoundError('Company profile not found');
+      throw new NotFoundError("Company profile not found");
     }
 
     // Fetch employer user from users collection
-    const employerUser = await User.findById(profile.employer).select('name email');
+    const employerUser = await User.findById(profile.employer).select(
+      "name email",
+    );
 
     // Check permissions: allow if user is superadmin or the original creator (employer)
-    const isAdmin = ['superadmin', 'hr-admin'].includes(req.user.role);
-    const isOwner = profile.employer._id.toString() === getEffectiveEmployerId(user)?.toString();
+    const isAdmin = ["superadmin", "hr-admin"].includes(req.user.role);
+    const isOwner =
+      profile.employer._id.toString() ===
+      getEffectiveEmployerId(user)?.toString();
 
     if (!isAdmin && !isOwner) {
-      throw new ForbiddenError('You do not have permission to delete this profile');
+      throw new ForbiddenError(
+        "You do not have permission to delete this profile",
+      );
     }
 
-
-     // Determine name & email from user table
+    // Determine name & email from user table
     const employerName = employerUser?.name || profile.companyName;
     const employerEmail = employerUser?.email || profile.email;
 
-     // Fetch deleting user
-    const deletingUser = await User.findById(user.id).select('email role');
+    // Fetch deleting user
+    const deletingUser = await User.findById(user.id).select("email role");
 
-     let deletedByLabel = '';
-    let superadminMessage = '';
+    let deletedByLabel = "";
+    let superadminMessage = "";
 
     if (isOwner) {
       deletedByLabel = employerEmail; // candidate/employer email
@@ -1103,7 +1272,7 @@ employerController.deleteCompanyProfile = async (req, res, next) => {
     } else {
       deletedByLabel =
         deletingUser?.email ||
-        (deletingUser?.role === 'superadmin' ? 'Super Admin' : 'HR Admin');
+        (deletingUser?.role === "superadmin" ? "Super Admin" : "HR Admin");
 
       superadminMessage = `Company profile deleted for ${employerEmail} by ${deletedByLabel}`;
     }
@@ -1111,65 +1280,70 @@ employerController.deleteCompanyProfile = async (req, res, next) => {
     // Remove job-linked candidate and employer data first, then delete the
     // profile. Keeping the profile until the cascade succeeds avoids leaving
     // orphaned jobs if a dependent collection cannot be cleaned.
-    const { deletedJobCount, deletedApplicationCount } = await deleteCompanyProfileRelatedData({
-      profileId: profile._id,
-      JobPost,
-      Application,
-      SavedJob,
-      Notification,
-      EmployerResumeDownloadLog,
-      DemandCandidate,
-      Homepage,
-    });
+    const { deletedJobCount, deletedApplicationCount } =
+      await deleteCompanyProfileRelatedData({
+        profileId: profile._id,
+        JobPost,
+        Application,
+        SavedJob,
+        Notification,
+        EmployerResumeDownloadLog,
+        DemandCandidate,
+        Homepage,
+      });
 
     await CompanyProfile.findByIdAndDelete(profileId);
 
     // Delete the local logo only after the database deletion succeeds.
     if (profile.logo) {
-      const logoPath = path.join(process.cwd(), 'public', profile.logo);
+      const logoPath = path.join(process.cwd(), "public", profile.logo);
       try {
         await fs.unlink(logoPath);
       } catch (err) {
-        if (err.code !== 'ENOENT') {
+        if (err.code !== "ENOENT") {
           console.error(`Failed to delete logo: ${err.message}`);
         }
       }
     }
 
-    await createNotification(employerUser?._id || profile.employer, 'profile_update', {
-      ...notificationPresets.profileUpdate(
-        `Your company profile "${profile.companyName}" has been deleted by ${deletedByLabel}.`
-      ),
-      title: 'Profile Deleted',
-      actionUrl: '/employers-dashboard/company-profile',
-      icon: 'la-trash',
-      color: '#ef4444',
-    });
+    await createNotification(
+      employerUser?._id || profile.employer,
+      "profile_update",
+      {
+        ...notificationPresets.profileUpdate(
+          `Your company profile "${profile.companyName}" has been deleted by ${deletedByLabel}.`,
+        ),
+        title: "Profile Deleted",
+        actionUrl: "/employers-dashboard/company-profile",
+        icon: "la-trash",
+        color: "#ef4444",
+      },
+    );
 
     // Email employer
     await sendProfileDeletionEmail({
       recipient: employerEmail,
       name: employerName,
-      role: 'employer',
-      deletedBy: deletedByLabel
+      role: "employer",
+      deletedBy: deletedByLabel,
     });
 
     // Mailtrap throttle workaround
-    await new Promise(resolve => setTimeout(resolve, 8000)); //remove when in production
+    await new Promise((resolve) => setTimeout(resolve, 8000)); //remove when in production
 
     // Notify superadmin
     await sendSuperadminAlertEmail({
       superadminEmail: SUPERADMIN_EMAIL,
-      eventType: 'deleted',
+      eventType: "deleted",
       userEmail: employerEmail,
-      userRole: 'employer',
+      userRole: "employer",
       message: superadminMessage,
-      actorEmail: deletedByLabel
+      actorEmail: deletedByLabel,
     });
 
     return res.status(200).json({
       success: true,
-      message: 'Company profile and related jobs deleted successfully',
+      message: "Company profile and related jobs deleted successfully",
       deletedJobCount,
       deletedApplicationCount,
     });
@@ -1182,35 +1356,39 @@ employerController.deleteCompanyProfile = async (req, res, next) => {
  * Approve or reject company profile
  * HR-Admin / Superadmin only
  */
+// employerController approveCompanyProfile operation handler.
 employerController.approveCompanyProfile = async (req, res, next) => {
   try {
     const { id } = req.params;
     const { status, rejectionReason } = req.body;
     const adminId = req.user.id;
 
-    if (!['approved', 'rejected'].includes(status)) {
-      throw new BadRequestError('Invalid status value');
+    if (!["approved", "rejected"].includes(status)) {
+      throw new BadRequestError("Invalid status value");
     }
 
     const profile = await CompanyProfile.findById(id);
     if (!profile) {
-      throw new NotFoundError('Company profile not found');
+      throw new NotFoundError("Company profile not found");
     }
 
-     // Fetch employer user from users table
-    const employerUser = await User.findById(profile.employer).select("name email");
+    // Fetch employer user from users table
+    const employerUser = await User.findById(profile.employer).select(
+      "name email",
+    );
 
     profile.status = status;
     profile.approvedBy = adminId;
     profile.approvedAt = new Date();
-    profile.rejectionReason =
-      status === 'rejected' ? rejectionReason : null;
+    profile.rejectionReason = status === "rejected" ? rejectionReason : null;
 
     await profile.save();
 
     // Who approved
-    const adminUser = await User.findById(req.user.id).select('email role');
-    const actionBy = adminUser?.email || (adminUser?.role === 'superadmin' ? 'Super Admin' : 'HR Admin');
+    const adminUser = await User.findById(req.user.id).select("email role");
+    const actionBy =
+      adminUser?.email ||
+      (adminUser?.role === "superadmin" ? "Super Admin" : "HR Admin");
 
     const employerName = employerUser?.name || profile.companyName;
     const employerEmail = employerUser?.email || profile.email;
@@ -1223,42 +1401,41 @@ employerController.approveCompanyProfile = async (req, res, next) => {
       status,
       rejectionReason,
       dashboardUrl: `${process.env.FRONTEND_URL}employer-dashboard/dashboard`,
-      actionBy
+      actionBy,
     });
     const companyStatusLabel = status.charAt(0).toUpperCase() + status.slice(1);
-    await createNotification(employerUser._id, 'profile_update', {
+    await createNotification(employerUser._id, "profile_update", {
       ...notificationPresets.profileUpdate(
-        `Your company profile "${profile.companyName}" has been ${status}.`
+        `Your company profile "${profile.companyName}" has been ${status}.`,
       ),
       title: `Company Profile Status: ${companyStatusLabel}`,
-      actionUrl: '/employers-dashboard/company-profile',
-      icon: status === 'approved' ? 'la-check-circle' : 'la-times-circle',
-      color: status === 'approved' ? '#22c55e' : '#ef4444',
+      actionUrl: "/employers-dashboard/company-profile",
+      icon: status === "approved" ? "la-check-circle" : "la-times-circle",
+      color: status === "approved" ? "#22c55e" : "#ef4444",
     });
 
     // Mailtrap throttle workaround
-    await new Promise(resolve => setTimeout(resolve, 8000));
+    await new Promise((resolve) => setTimeout(resolve, 8000));
 
     // Notify superadmin
     await sendSuperadminAlertEmail({
       superadminEmail: SUPERADMIN_EMAIL,
-      eventType: status === 'approved' ? 'approved' : 'rejected',
+      eventType: status === "approved" ? "approved" : "rejected",
       userEmail: employerEmail,
-      userRole: 'employer',
+      userRole: "employer",
       message: `Company profile ${status} for ${employerEmail} by ${actionBy}`,
-      actorEmail: actionBy
+      actorEmail: actionBy,
     });
 
     return res.status(200).json({
       success: true,
       message: `Company profile ${status} successfully`,
-      profile
+      profile,
     });
   } catch (error) {
     next(error);
   }
 };
-
 
 // employer.controller.js (add these)
 
@@ -1266,6 +1443,7 @@ employerController.approveCompanyProfile = async (req, res, next) => {
  * Save a candidate profile to employer's talent pool
  * @route POST /api/employer/saved-candidates/:candidateId
  */
+// employerController saveCandidate operation handler.
 employerController.saveCandidate = async (req, res, next) => {
   try {
     const employerId = getEffectiveEmployerId(req.user);
@@ -1274,31 +1452,38 @@ employerController.saveCandidate = async (req, res, next) => {
 
     // const candidateProfile = await CandidateProfile.findOne({ candidate: candidateId });
     // if (!candidateProfile) throw new NotFoundError('Candidate not found');
-    const candidateProfile = await CandidateProfile.findById(candidateProfileId);
+    const candidateProfile =
+      await CandidateProfile.findById(candidateProfileId);
     if (!candidateProfile) throw new NotFoundError("Candidate not found");
 
     const candidateUserId = candidateProfile.candidate.toString();
 
-    const existingSave = await SavedCandidate.findOne({ employer: employerId, candidate: candidateUserId });
-    if (existingSave) throw new BadRequestError('Candidate already saved');
+    const existingSave = await SavedCandidate.findOne({
+      employer: employerId,
+      candidate: candidateUserId,
+    });
+    if (existingSave) throw new BadRequestError("Candidate already saved");
 
     const newSave = new SavedCandidate({
       employer: employerId,
       candidate: candidateUserId,
       candidateProfile: candidateProfile._id,
-      notes: req.body.notes || '',
-      folder: req.body.folder || 'General',
+      notes: req.body.notes || "",
+      folder: req.body.folder || "General",
     });
 
     await newSave.save();
 
     // Increment savedCount on profile
-    await CandidateProfile.updateOne({ _id: candidateProfile._id }, { $inc: { savedCount: 1 } });
+    await CandidateProfile.updateOne(
+      { _id: candidateProfile._id },
+      { $inc: { savedCount: 1 } },
+    );
 
     res.status(201).json({
       success: true,
-      message: 'Candidate saved to talent pool',
-      savedCandidate: newSave
+      message: "Candidate saved to talent pool",
+      savedCandidate: newSave,
     });
   } catch (error) {
     next(error);
@@ -1309,27 +1494,31 @@ employerController.saveCandidate = async (req, res, next) => {
  * Unsave a candidate from talent pool
  * @route DELETE /api/employer/saved-candidates/:savedId
  */
+// employerController unsaveCandidate operation handler.
 employerController.unsaveCandidate = async (req, res, next) => {
   try {
     const employerId = getEffectiveEmployerId(req.user);
     const savedId = req.params.savedId;
 
     // console.log("testtttt", savedId);
-    
 
     const saved = await SavedCandidate.findById(savedId);
-    if (!saved || saved.employer.toString() !== employerId.toString()) throw new NotFoundError('Saved candidate not found');
+    if (!saved || saved.employer.toString() !== employerId.toString())
+      throw new NotFoundError("Saved candidate not found");
 
     const candidateProfileId = saved.candidateProfile;
 
     await saved.deleteOne();
 
     // Decrement savedCount
-    await CandidateProfile.updateOne({ _id: candidateProfileId }, { $inc: { savedCount: -1 } });
+    await CandidateProfile.updateOne(
+      { _id: candidateProfileId },
+      { $inc: { savedCount: -1 } },
+    );
 
     res.status(200).json({
       success: true,
-      message: 'Candidate removed from talent pool'
+      message: "Candidate removed from talent pool",
     });
   } catch (error) {
     next(error);
@@ -1340,6 +1529,7 @@ employerController.unsaveCandidate = async (req, res, next) => {
  * Get employer's saved candidates with filters
  * @route GET /api/employer/saved-candidates?folder=General&search=John&page=1&limit=10
  */
+// employerController getSavedCandidates operation handler.
 employerController.getSavedCandidates = async (req, res, next) => {
   try {
     const employerId = getEffectiveEmployerId(req.user);
@@ -1352,10 +1542,11 @@ employerController.getSavedCandidates = async (req, res, next) => {
 
     const saved = await SavedCandidate.find(query)
       .populate({
-        path: 'candidateProfile',
-        select: 'fullName jobTitle location profilePhoto expectedSalary categories'
+        path: "candidateProfile",
+        select:
+          "fullName jobTitle location profilePhoto expectedSalary categories",
       })
-      .populate('candidate', 'name email')
+      .populate("candidate", "name email")
       .skip((page - 1) * limit)
       .limit(parseInt(limit))
       .sort({ createdAt: -1 });
@@ -1363,19 +1554,24 @@ employerController.getSavedCandidates = async (req, res, next) => {
     res.status(200).json({
       success: true,
       savedCandidates: saved,
-      pagination: { page: parseInt(page), totalPages: Math.ceil(total / limit), total, limit: parseInt(limit) }
+      pagination: {
+        page: parseInt(page),
+        totalPages: Math.ceil(total / limit),
+        total,
+        limit: parseInt(limit),
+      },
     });
   } catch (error) {
     next(error);
   }
 };
 
-
 /**
  * Get all active (Published) jobs posted by a specific employer/company
  * @route GET /api/employer-dashboard/company/:id/jobs?limit=10&page=1
  * @access Public
  */
+// employerController getActiveJobsByEmployer operation handler.
 employerController.getActiveJobsByEmployer = async (req, res, next) => {
   try {
     const companyId = req.params.id;
@@ -1383,18 +1579,20 @@ employerController.getActiveJobsByEmployer = async (req, res, next) => {
     // Validate company exists
     const company = await CompanyProfile.findById(companyId);
     if (!company) {
-      throw new NotFoundError('Company not found');
+      throw new NotFoundError("Company not found");
     }
 
     const { limit = 10, page = 1 } = req.query;
 
     const publicCompanyJobs = publicJobApprovalFilter({
       companyProfile: companyId,
-      status: 'Published',
-      applicationDeadline: { $gte: new Date() }
+      status: "Published",
+      applicationDeadline: { $gte: new Date() },
     });
     const jobs = await JobPost.find(publicCompanyJobs)
-      .select('title location jobType offeredSalary positions remoteWork createdAt')
+      .select(
+        "title location jobType offeredSalary positions remoteWork createdAt",
+      )
       .sort({ createdAt: -1 })
       .skip((page - 1) * limit)
       .limit(parseInt(limit));
@@ -1410,25 +1608,26 @@ employerController.getActiveJobsByEmployer = async (req, res, next) => {
         currentPage: parseInt(page),
         totalPages: Math.ceil(total / limit),
         total,
-        limit: parseInt(limit)
-      }
+        limit: parseInt(limit),
+      },
     });
   } catch (error) {
     next(error);
   }
 };
 
-
 /**
  * Fetch company profiles created by hr-admin or all for superadmin
  */
+// employerController getAssignedCompanyProfiles operation handler.
 employerController.getAssignedCompanyProfiles = async (req, res, next) => {
   try {
-    const loggedInUser = await User.findById(req.user.id)
-      .select('role employerIds');
+    const loggedInUser = await User.findById(req.user.id).select(
+      "role employerIds",
+    );
 
     if (!loggedInUser) {
-      return res.status(401).json({ message: 'User not found' });
+      return res.status(401).json({ message: "User not found" });
     }
 
     let query = {};
@@ -1439,40 +1638,41 @@ employerController.getAssignedCompanyProfiles = async (req, res, next) => {
      * 1. Profiles created by hr-admin
      * 2. Profiles belonging to assigned employers
      */
-    if (loggedInUser.role === 'hr-admin') {
+    if (loggedInUser.role === "hr-admin") {
       query = {
         $or: [
           { createdBy: loggedInUser._id },
-          { employer: { $in: loggedInUser.employerIds || [] } }
-        ]
+          { employer: { $in: loggedInUser.employerIds || [] } },
+        ],
       };
     }
 
     // SUPERADMIN → sees all
     // POPULATE industry here as well
-    if (loggedInUser.role === 'superadmin') {
+    if (loggedInUser.role === "superadmin") {
       query = {};
     }
 
     const profiles = await CompanyProfile.find(query)
-      .populate('industry', 'name') // <-- ADD THIS LINE
-      .select('-__v')
+      .populate("industry", "name") // <-- ADD THIS LINE
+      .select("-__v")
       .sort({ createdAt: -1 });
 
     await ensureCompanyIdsForProfiles(profiles);
-    const profilesWithDemandCounts = await attachDemandCandidateCounts(profiles);
+    const profilesWithDemandCounts =
+      await attachDemandCandidateCounts(profiles);
 
     res.status(200).json({
       success: true,
       count: profilesWithDemandCounts.length,
-      data: profilesWithDemandCounts
+      data: profilesWithDemandCounts,
     });
-
   } catch (error) {
     next(error);
   }
 };
 
+// employerController getCompanyCandidateActivity operation handler.
 employerController.getCompanyCandidateActivity = async (req, res, next) => {
   try {
     const { companyProfileId } = req.params;
@@ -1492,8 +1692,18 @@ employerController.getCompanyCandidateActivity = async (req, res, next) => {
     const employerId = companyProfile.employer;
     const activityMap = new Map();
 
-    const upsertActivity = ({ candidateId, candidate, candidateProfile, viewDate, downloadDate, viewCount = 0, downloadCount = 0 }) => {
-      const key = getObjectIdString(candidateId || candidate?._id || candidateProfile?.candidate);
+    const upsertActivity = ({
+      candidateId,
+      candidate,
+      candidateProfile,
+      viewDate,
+      downloadDate,
+      viewCount = 0,
+      downloadCount = 0,
+    }) => {
+      const key = getObjectIdString(
+        candidateId || candidate?._id || candidateProfile?.candidate,
+      );
       if (!key) return;
 
       const existing = activityMap.get(key) || {
@@ -1502,7 +1712,8 @@ employerController.getCompanyCandidateActivity = async (req, res, next) => {
         candidateEmail: candidateProfile?.email || candidate?.email || "N/A",
         candidatePhone: candidateProfile?.phone || candidate?.phone || "N/A",
         candidateProfileId: candidateProfile?._id || null,
-        candidateRole: candidateProfile?.role?.name || candidateProfile?.jobTitle || "N/A",
+        candidateRole:
+          candidateProfile?.role?.name || candidateProfile?.jobTitle || "N/A",
         candidateLocation: candidateProfile?.location?.city || "N/A",
         profileViewCount: 0,
         resumeDownloadCount: 0,
@@ -1511,26 +1722,54 @@ employerController.getCompanyCandidateActivity = async (req, res, next) => {
         lastActivityAt: null,
       };
 
-      existing.candidateName = existing.candidateName !== "N/A" ? existing.candidateName : (candidateProfile?.fullName || candidate?.name || "N/A");
-      existing.candidateEmail = existing.candidateEmail !== "N/A" ? existing.candidateEmail : (candidateProfile?.email || candidate?.email || "N/A");
-      existing.candidatePhone = existing.candidatePhone !== "N/A" ? existing.candidatePhone : (candidateProfile?.phone || candidate?.phone || "N/A");
-      existing.candidateProfileId = existing.candidateProfileId || candidateProfile?._id || null;
-      existing.candidateRole = existing.candidateRole !== "N/A" ? existing.candidateRole : (candidateProfile?.role?.name || candidateProfile?.jobTitle || "N/A");
-      existing.candidateLocation = existing.candidateLocation !== "N/A" ? existing.candidateLocation : (candidateProfile?.location?.city || "N/A");
+      existing.candidateName =
+        existing.candidateName !== "N/A"
+          ? existing.candidateName
+          : candidateProfile?.fullName || candidate?.name || "N/A";
+      existing.candidateEmail =
+        existing.candidateEmail !== "N/A"
+          ? existing.candidateEmail
+          : candidateProfile?.email || candidate?.email || "N/A";
+      existing.candidatePhone =
+        existing.candidatePhone !== "N/A"
+          ? existing.candidatePhone
+          : candidateProfile?.phone || candidate?.phone || "N/A";
+      existing.candidateProfileId =
+        existing.candidateProfileId || candidateProfile?._id || null;
+      existing.candidateRole =
+        existing.candidateRole !== "N/A"
+          ? existing.candidateRole
+          : candidateProfile?.role?.name || candidateProfile?.jobTitle || "N/A";
+      existing.candidateLocation =
+        existing.candidateLocation !== "N/A"
+          ? existing.candidateLocation
+          : candidateProfile?.location?.city || "N/A";
       existing.profileViewCount += Number(viewCount || 0);
       existing.resumeDownloadCount += Number(downloadCount || 0);
-      existing.lastProfileViewedAt = pickLatestDate(existing.lastProfileViewedAt, viewDate);
-      existing.lastResumeDownloadedAt = pickLatestDate(existing.lastResumeDownloadedAt, downloadDate);
-      existing.lastActivityAt = pickLatestDate(existing.lastProfileViewedAt, existing.lastResumeDownloadedAt);
+      existing.lastProfileViewedAt = pickLatestDate(
+        existing.lastProfileViewedAt,
+        viewDate,
+      );
+      existing.lastResumeDownloadedAt = pickLatestDate(
+        existing.lastResumeDownloadedAt,
+        downloadDate,
+      );
+      existing.lastActivityAt = pickLatestDate(
+        existing.lastProfileViewedAt,
+        existing.lastResumeDownloadedAt,
+      );
 
       activityMap.set(key, existing);
     };
 
-    const activities = await CandidateEmployerActivity.find({ employer: employerId })
+    const activities = await CandidateEmployerActivity.find({
+      employer: employerId,
+    })
       .populate("candidate", "name email phone profilePhoto")
       .populate({
         path: "candidateProfile",
-        select: "fullName jobTitle email phone location profilePhoto role candidate",
+        select:
+          "fullName jobTitle email phone location profilePhoto role candidate",
         populate: { path: "role", select: "name" },
       })
       .sort({ lastActivityAt: -1 })
@@ -1551,7 +1790,9 @@ employerController.getCompanyCandidateActivity = async (req, res, next) => {
     const viewedProfiles = await CandidateProfile.find({
       "uniqueViewers.viewer": employerId,
     })
-      .select("candidate fullName jobTitle email phone location role uniqueViewers")
+      .select(
+        "candidate fullName jobTitle email phone location role uniqueViewers",
+      )
       .populate("role", "name")
       .lean();
 
@@ -1560,10 +1801,13 @@ employerController.getCompanyCandidateActivity = async (req, res, next) => {
       const existing = activityMap.get(key);
       if (existing?.profileViewCount > 0) return;
 
-      const matchingViews = (profile.uniqueViewers || []).filter((viewer) => (
-        getObjectIdString(viewer.viewer) === getObjectIdString(employerId)
-      ));
-      const lastViewed = pickLatestDate(...matchingViews.map((viewer) => viewer.lastViewed));
+      const matchingViews = (profile.uniqueViewers || []).filter(
+        (viewer) =>
+          getObjectIdString(viewer.viewer) === getObjectIdString(employerId),
+      );
+      const lastViewed = pickLatestDate(
+        ...matchingViews.map((viewer) => viewer.lastViewed),
+      );
 
       upsertActivity({
         candidateId: profile.candidate,
@@ -1601,17 +1845,24 @@ employerController.getCompanyCandidateActivity = async (req, res, next) => {
         [...profileDownloadLogs, ...applicantDownloadLogs]
           .map((item) => item?._id)
           .filter(Boolean)
-          .map((id) => id.toString())
+          .map((id) => id.toString()),
       ),
     ];
 
     const downloadedProfiles = downloadedCandidateIds.length
-      ? await CandidateProfile.find({ candidate: { $in: downloadedCandidateIds } })
+      ? await CandidateProfile.find({
+          candidate: { $in: downloadedCandidateIds },
+        })
           .select("candidate fullName jobTitle email phone location role")
           .populate("role", "name")
           .lean()
       : [];
-    const downloadedProfileMap = new Map(downloadedProfiles.map((profile) => [getObjectIdString(profile.candidate), profile]));
+    const downloadedProfileMap = new Map(
+      downloadedProfiles.map((profile) => [
+        getObjectIdString(profile.candidate),
+        profile,
+      ]),
+    );
 
     [...profileDownloadLogs, ...applicantDownloadLogs].forEach((log) => {
       const key = getObjectIdString(log._id);
@@ -1633,8 +1884,12 @@ employerController.getCompanyCandidateActivity = async (req, res, next) => {
         resumeDownloaded: activity.resumeDownloadCount > 0,
       }))
       .sort((a, b) => {
-        const aTime = a.lastActivityAt ? new Date(a.lastActivityAt).getTime() : 0;
-        const bTime = b.lastActivityAt ? new Date(b.lastActivityAt).getTime() : 0;
+        const aTime = a.lastActivityAt
+          ? new Date(a.lastActivityAt).getTime()
+          : 0;
+        const bTime = b.lastActivityAt
+          ? new Date(b.lastActivityAt).getTime()
+          : 0;
         return bTime - aTime;
       });
 
@@ -1651,8 +1906,6 @@ employerController.getCompanyCandidateActivity = async (req, res, next) => {
     next(error);
   }
 };
-
-
 
 // employerDashboardController.getSummary = async (req, res, next) => {
 //   try {
@@ -1701,6 +1954,5 @@ employerController.getCompanyCandidateActivity = async (req, res, next) => {
 //     next(err);
 //   }
 // };
-
 
 export default employerController;

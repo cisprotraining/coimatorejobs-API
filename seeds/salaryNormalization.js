@@ -53,34 +53,45 @@
 //   node seeds/salaryNormalization.js --apply
 //   node seeds/salaryNormalization.js --apply --verbose
 // ---------------------------------------------------------------------------
-import dotenv from 'dotenv';
-import fs from 'fs';
-import path from 'path';
-import mongoose from 'mongoose';
-import connectToDatabase from '../database/mongodb.js';
-import JobPost from '../models/jobs.model.js';
-import { deriveSalaryNorm, detectSalaryPeriod } from '../utils/jobNormalization.js';
+import dotenv from "dotenv";
+import fs from "fs";
+import path from "path";
+import mongoose from "mongoose";
+import connectToDatabase from "../database/mongodb.js";
+import JobPost from "../models/jobs.model.js";
+import {
+  deriveSalaryNorm,
+  detectSalaryPeriod,
+} from "../utils/jobNormalization.js";
 
 dotenv.config();
 
 const args = process.argv.slice(2);
-const APPLY = args.includes('--apply');
-const VERBOSE = args.includes('--verbose');
+const APPLY = args.includes("--apply");
+const VERBOSE = args.includes("--verbose");
 
 const BATCH_SIZE = 500;
-const REPORT_PATH = path.resolve(process.cwd(), 'migration-report-salary.json');
+const REPORT_PATH = path.resolve(process.cwd(), "migration-report-salary.json");
 
-const line = (char = '-') => console.log(char.repeat(78));
+// line operation.
+const line = (char = "-") => console.log(char.repeat(78));
 
+// migrate operation.
 const migrate = async () => {
   const startedAt = Date.now();
   await connectToDatabase();
 
-  line('=');
-  console.log(`Salary normalization — ${APPLY ? 'APPLY (writes enabled)' : 'DRY RUN (no writes)'}`);
-  console.log('Fields written: salaryNorm { min, max, source }  (nothing else)');
-  console.log('Units: INR per MONTH. source = provenance (structured | parsed).');
-  line('=');
+  line("=");
+  console.log(
+    `Salary normalization — ${APPLY ? "APPLY (writes enabled)" : "DRY RUN (no writes)"}`,
+  );
+  console.log(
+    "Fields written: salaryNorm { min, max, source }  (nothing else)",
+  );
+  console.log(
+    "Units: INR per MONTH. source = provenance (structured | parsed).",
+  );
+  line("=");
 
   const totalJobs = await JobPost.countDocuments({});
   const alreadyMigrated = await JobPost.countDocuments({
@@ -88,7 +99,7 @@ const migrate = async () => {
   });
 
   const candidates = await JobPost.find({ salaryNorm: { $exists: false } })
-    .select('_id offeredSalary salary salaryNorm')
+    .select("_id offeredSalary salary salaryNorm")
     .sort({ createdAt: 1 })
     .lean();
 
@@ -102,6 +113,7 @@ const migrate = async () => {
   const rollback = [];
   const errorSamples = new Map();
 
+  // flush operation.
   const flush = async () => {
     if (!APPLY || !pending.length) {
       pending = [];
@@ -117,14 +129,17 @@ const migrate = async () => {
 
     if (!norm) {
       parseErrors += 1;
-      const key = String(job.offeredSalary ?? '(missing)').trim() || '(empty)';
+      const key = String(job.offeredSalary ?? "(missing)").trim() || "(empty)";
       errorSamples.set(key, (errorSamples.get(key) || 0) + 1);
-      if (VERBOSE) console.log(`  [skip] ${job._id}  ${JSON.stringify(job.offeredSalary)}`);
+      if (VERBOSE)
+        console.log(
+          `  [skip] ${job._id}  ${JSON.stringify(job.offeredSalary)}`,
+        );
       continue;
     }
 
     updated += 1;
-    if (norm.source === 'structured') fromStructured += 1;
+    if (norm.source === "structured") fromStructured += 1;
     else fromText += 1;
 
     rollback.push({
@@ -135,7 +150,9 @@ const migrate = async () => {
         detectedPeriod: detectSalaryPeriod(job.offeredSalary), // audit only
       },
       oldValues: { salaryNorm: null },
-      newValues: { salaryNorm: { min: norm.min, max: norm.max, source: norm.source } },
+      newValues: {
+        salaryNorm: { min: norm.min, max: norm.max, source: norm.source },
+      },
     });
 
     if (!APPLY || VERBOSE) {
@@ -147,7 +164,11 @@ const migrate = async () => {
     pending.push({
       updateOne: {
         filter: { _id: job._id },
-        update: { $set: { salaryNorm: { min: norm.min, max: norm.max, source: norm.source } } },
+        update: {
+          $set: {
+            salaryNorm: { min: norm.min, max: norm.max, source: norm.source },
+          },
+        },
         timestamps: false,
       },
     });
@@ -161,11 +182,11 @@ const migrate = async () => {
     REPORT_PATH,
     JSON.stringify(
       {
-        migration: 'salaryNormalization',
-        mode: APPLY ? 'apply' : 'dry-run',
+        migration: "salaryNormalization",
+        mode: APPLY ? "apply" : "dry-run",
         generatedAt: new Date().toISOString(),
-        units: 'INR per month',
-        fieldsWritten: ['salaryNorm'],
+        units: "INR per month",
+        fieldsWritten: ["salaryNorm"],
         totalJobs,
         documentCount: rollback.length,
         documents: rollback,
@@ -173,17 +194,19 @@ const migrate = async () => {
       null,
       2,
     ),
-    'utf8',
+    "utf8",
   );
 
   const skipped = totalJobs - alreadyMigrated - updated - parseErrors;
   const elapsed = ((Date.now() - startedAt) / 1000).toFixed(2);
 
-  line('=');
-  console.log('REPORT');
-  line('-');
+  line("=");
+  console.log("REPORT");
+  line("-");
   console.log(`Total Jobs         : ${totalJobs}`);
-  console.log(`Updated            : ${updated}${APPLY ? '' : '  (would update)'}`);
+  console.log(
+    `Updated            : ${updated}${APPLY ? "" : "  (would update)"}`,
+  );
   console.log(`  from salary sub-doc : ${fromStructured}`);
   console.log(`  from offeredSalary  : ${fromText}`);
   console.log(`Skipped            : ${skipped < 0 ? 0 : skipped}`);
@@ -192,23 +215,33 @@ const migrate = async () => {
   console.log(`Documents Written  : ${APPLY ? written : 0}`);
   console.log(`Execution Time     : ${elapsed}s`);
   const coverage =
-    totalJobs === 0 ? 0 : Math.round(((alreadyMigrated + updated) / totalJobs) * 10000) / 100;
-  console.log(`Coverage           : ${coverage}%  ${coverage >= 95 ? '[OK]' : '[BELOW 95% GATE]'}`);
-  line('=');
+    totalJobs === 0
+      ? 0
+      : Math.round(((alreadyMigrated + updated) / totalJobs) * 10000) / 100;
+  console.log(
+    `Coverage           : ${coverage}%  ${coverage >= 95 ? "[OK]" : "[BELOW 95% GATE]"}`,
+  );
+  line("=");
   console.log(`Rollback report    : ${REPORT_PATH}`);
 
   if (errorSamples.size) {
-    line('-');
-    console.log('Skipped `offeredSalary` values (value -> count):');
+    line("-");
+    console.log("Skipped `offeredSalary` values (value -> count):");
     [...errorSamples.entries()]
       .sort((a, b) => b[1] - a[1])
-      .forEach(([value, count]) => console.log(`  ${String(count).padStart(5)}  ${JSON.stringify(value)}`));
-    console.log('\n"Negotiable", blank values and implausible figures are skipped BY DESIGN.');
-    console.log('Those jobs are EXCLUDED whenever ?salary= is active.');
+      .forEach(([value, count]) =>
+        console.log(`  ${String(count).padStart(5)}  ${JSON.stringify(value)}`),
+      );
+    console.log(
+      '\n"Negotiable", blank values and implausible figures are skipped BY DESIGN.',
+    );
+    console.log("Those jobs are EXCLUDED whenever ?salary= is active.");
   }
 
   if (!APPLY) {
-    console.log('\nDRY RUN — nothing was written. Re-run with --apply to persist.');
+    console.log(
+      "\nDRY RUN — nothing was written. Re-run with --apply to persist.",
+    );
   }
 
   await mongoose.connection.close();
@@ -217,6 +250,6 @@ const migrate = async () => {
 migrate()
   .then(() => process.exit(0))
   .catch((error) => {
-    console.error('Salary normalization FAILED:', error);
+    console.error("Salary normalization FAILED:", error);
     process.exit(1);
   });

@@ -24,6 +24,7 @@ import candidateController from '../controller/candidate.controller.js';
 
 // --- test doubles ----------------------------------------------------------
 
+// makeChain operation.
 const makeChain = (result, record) => {
   const chain = {};
   for (const method of ['populate', 'select', 'sort', 'skip', 'limit', 'lean']) {
@@ -32,26 +33,31 @@ const makeChain = (result, record) => {
       return chain;
     };
   }
+  // chain then operation handler.
   chain.then = (resolve, reject) => Promise.resolve(result).then(resolve, reject);
   return chain;
 };
 
+// stubJobPost operation.
 const stubJobPost = (rows, total) => {
   const record = { filter: undefined, calls: [], countFilter: undefined, counted: false };
 
   const originalFind = JobPost.find;
   const originalCount = JobPost.countDocuments;
 
+  // JobPost find operation handler.
   JobPost.find = (filter) => {
     record.filter = filter;
     return makeChain(rows, record);
   };
+  // JobPost countDocuments operation handler.
   JobPost.countDocuments = async (filter) => {
     record.counted = true;
     record.countFilter = filter;
     return total;
   };
 
+  // record restore operation handler.
   record.restore = () => {
     JobPost.find = originalFind;
     JobPost.countDocuments = originalCount;
@@ -60,12 +66,15 @@ const stubJobPost = (rows, total) => {
   return record;
 };
 
+// makeRes operation.
 const makeRes = () => {
   const res = { statusCode: null, body: null };
+  // res status operation handler.
   res.status = (code) => {
     res.statusCode = code;
     return res;
   };
+  // res json operation handler.
   res.json = (payload) => {
     res.body = payload;
     return res;
@@ -73,6 +82,7 @@ const makeRes = () => {
   return res;
 };
 
+// invoke operation.
 const invoke = async (query, rows = [], total = 0) => {
   const record = stubJobPost(rows, total);
   const res = makeRes();
@@ -89,6 +99,7 @@ const invoke = async (query, rows = [], total = 0) => {
   return { record, res, forwardedError };
 };
 
+// findArg operation.
 const findArg = (calls, method) => calls.find((c) => c[0] === method);
 
 const SAMPLE = [
@@ -126,6 +137,7 @@ test('legacy: no params -> original query and original response shape', async ()
 
 test('legacy: the five populates are unchanged and in order', async () => {
   const { record } = await invoke({});
+  // populates operation.
   const populates = record.calls.filter((c) => c[0] === 'populate').map((c) => [c[1], c[2]]);
 
   assert.deepEqual(populates, [
@@ -193,7 +205,9 @@ test('filtered: sort carries the _id tiebreaker', async () => {
 
 test('filtered: relation fields match legacy and tolerate invalid historical IDs', async () => {
   const { record } = await invoke({ page: '1' });
+  // populateOptions operation.
   const populateOptions = record.calls.filter((c) => c[0] === 'populate').map((c) => c[1]);
+  // populates operation.
   const populates = populateOptions.map((options) => [options.path, options.select]);
   assert.ok(populateOptions.every((options) => options.skipInvalidIds === true));
 

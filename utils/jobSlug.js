@@ -46,6 +46,7 @@ const LEGAL_SUFFIX_TOKENS = new Set([
   'company',
 ]);
 
+// toPlainText operation.
 const toPlainText = (value) => {
   if (value === null || value === undefined) return '';
   if (typeof value === 'string' || typeof value === 'number') return String(value);
@@ -56,6 +57,7 @@ const toPlainText = (value) => {
  * Lowercases, strips every non-alphanumeric character, collapses runs of
  * hyphens and trims hyphens from both ends (Rule 6).
  */
+// slugifyPart operation.
 export const slugifyPart = (value) =>
   toPlainText(value)
     .toLowerCase()
@@ -67,8 +69,10 @@ export const slugifyPart = (value) =>
  * Picks the PRIMARY city only (Rule 3). Arrays resolve to their first non-empty
  * entry — never a concatenation of every city.
  */
+// resolvePrimaryCity operation.
 export const resolvePrimaryCity = (city) => {
   if (Array.isArray(city)) {
+    // first operation.
     const first = city.find((entry) => toPlainText(entry).trim());
     return toPlainText(first).trim();
   }
@@ -87,6 +91,7 @@ export const resolvePrimaryCity = (city) => {
  * If every token is a legal suffix (a company literally named "Limited"), the
  * un-stripped slug is returned rather than an empty string.
  */
+// normalizeCompanyName operation.
 export const normalizeCompanyName = (companyName) => {
   const slug = slugifyPart(companyName);
   if (!slug) return '';
@@ -111,6 +116,7 @@ export const normalizeCompanyName = (companyName) => {
  * yielding `{job-title}-jobs-in-{primary-city}`. Returns "" when there is no
  * usable title, which callers must treat as "cannot generate a slug".
  */
+// buildJobSlugBase operation.
 export const buildJobSlugBase = ({ title, companyName, city } = {}) => {
   const titlePart = slugifyPart(title);
   if (!titlePart) return '';
@@ -132,6 +138,7 @@ export const buildJobSlugBase = ({ title, companyName, city } = {}) => {
  *        document being saved and/or consult an in-memory set during migration.
  * @param {{ maxAttempts?: number }} [options]
  */
+// buildUniqueJobSlug operation.
 export const buildUniqueJobSlug = async (baseSlug, isSlugTaken, options = {}) => {
   if (!baseSlug) return '';
   if (typeof isSlugTaken !== 'function') return baseSlug;
@@ -159,6 +166,7 @@ export const buildUniqueJobSlug = async (baseSlug, isSlugTaken, options = {}) =>
 /**
  * Convenience wrapper: base slug + uniqueness in one call.
  */
+// buildCanonicalJobSlug operation.
 export const buildCanonicalJobSlug = async ({ title, companyName, city }, isSlugTaken, options) => {
   const base = buildJobSlugBase({ title, companyName, city });
   if (!base) return '';
@@ -178,6 +186,7 @@ export const buildCanonicalJobSlug = async ({ title, companyName, city }, isSlug
  * Takes the SAVED document: the slug is written by the model's pre-save hook, so
  * calling this before save() would always fall through to the ObjectId branch.
  */
+// buildPublicJobPath operation.
 export const buildPublicJobPath = (job = {}) => {
   const slug = toPlainText(job?.slug).trim();
   if (slug) return `/job/${slug}`;
@@ -194,6 +203,7 @@ export const buildPublicJobPath = (job = {}) => {
  * produce a double slash that does not resolve. Falls back to the relative path
  * when no base is configured — still a working in-app link.
  */
+// buildPublicJobUrl operation.
 export const buildPublicJobUrl = (job = {}, baseUrl = '') => {
   const path = buildPublicJobPath(job);
   const base = toPlainText(baseUrl).trim().replace(/\/+$/, '');

@@ -1,3 +1,4 @@
+// Candidate and employer interaction activity audit schema
 import mongoose from "mongoose";
 
 const candidateEmployerActivitySchema = new mongoose.Schema(
@@ -44,15 +45,18 @@ const candidateEmployerActivitySchema = new mongoose.Schema(
       index: true,
     },
   },
-  { timestamps: true }
+  { timestamps: true },
 );
 
-candidateEmployerActivitySchema.index({ employer: 1, candidate: 1 }, { unique: true });
+candidateEmployerActivitySchema.index(
+  { employer: 1, candidate: 1 },
+  { unique: true },
+);
 candidateEmployerActivitySchema.index({ employer: 1, lastActivityAt: -1 });
 
 const CandidateEmployerActivity = mongoose.model(
   "CandidateEmployerActivity",
-  candidateEmployerActivitySchema
+  candidateEmployerActivitySchema,
 );
 
 export default CandidateEmployerActivity;

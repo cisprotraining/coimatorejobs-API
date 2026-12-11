@@ -39,6 +39,7 @@ const DEFAULT_PAGE_SIZE = 200;
 const DEFAULT_MAX_SCAN = 5000;
 
 /** One page of still-Published, past-deadline jobs with a slug, in _id order. */
+// findExpiredJobsPage operation.
 const findExpiredJobsPage = ({ now, afterId, pageSize }) =>
   JobPost.find({
     status: 'Published',
@@ -100,6 +101,7 @@ export const sweepExpiredJobs = async ({
     summary.scanned += page.length;
     afterId = page[page.length - 1]._id;
 
+    // entries operation.
     const entries = page.map((job) => ({ job, url: buildCanonicalJobUrl(job) }));
     // One audit-trail query per page instead of one per job.
     const logs = await findLogs(entries.map((entry) => entry.url).filter(Boolean));

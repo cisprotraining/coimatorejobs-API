@@ -1,3 +1,4 @@
+// Public company profile data lookup and serialization
 const PUBLIC_COMPANY_FIELDS = [
   '_id',
   'companyName',
@@ -23,6 +24,7 @@ const PUBLIC_COMPANY_FIELDS = [
   'activeJobsCount',
 ];
 
+// toPublicCompanyProfile operation.
 export const toPublicCompanyProfile = (profile) => {
   if (!profile || typeof profile !== 'object') return null;
   const source = typeof profile.toObject === 'function' ? profile.toObject() : profile;

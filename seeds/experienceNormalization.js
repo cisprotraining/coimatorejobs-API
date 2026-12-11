@@ -33,33 +33,40 @@
 //   node seeds/experienceNormalization.js --apply
 //   node seeds/experienceNormalization.js --apply --verbose
 // ---------------------------------------------------------------------------
-import dotenv from 'dotenv';
-import fs from 'fs';
-import path from 'path';
-import mongoose from 'mongoose';
-import connectToDatabase from '../database/mongodb.js';
-import JobPost from '../models/jobs.model.js';
-import { parseExperienceText } from '../utils/jobNormalization.js';
+import dotenv from "dotenv";
+import fs from "fs";
+import path from "path";
+import mongoose from "mongoose";
+import connectToDatabase from "../database/mongodb.js";
+import JobPost from "../models/jobs.model.js";
+import { parseExperienceText } from "../utils/jobNormalization.js";
 
 dotenv.config();
 
 const args = process.argv.slice(2);
-const APPLY = args.includes('--apply');
-const VERBOSE = args.includes('--verbose');
+const APPLY = args.includes("--apply");
+const VERBOSE = args.includes("--verbose");
 
 const BATCH_SIZE = 500;
-const REPORT_PATH = path.resolve(process.cwd(), 'migration-report-experience.json');
+const REPORT_PATH = path.resolve(
+  process.cwd(),
+  "migration-report-experience.json",
+);
 
-const line = (char = '-') => console.log(char.repeat(78));
+// line operation.
+const line = (char = "-") => console.log(char.repeat(78));
 
+// migrate operation.
 const migrate = async () => {
   const startedAt = Date.now();
   await connectToDatabase();
 
-  line('=');
-  console.log(`Experience normalization — ${APPLY ? 'APPLY (writes enabled)' : 'DRY RUN (no writes)'}`);
-  console.log('Fields written: experienceMin, experienceMax  (nothing else)');
-  line('=');
+  line("=");
+  console.log(
+    `Experience normalization — ${APPLY ? "APPLY (writes enabled)" : "DRY RUN (no writes)"}`,
+  );
+  console.log("Fields written: experienceMin, experienceMax  (nothing else)");
+  line("=");
 
   const totalJobs = await JobPost.countDocuments({});
 
@@ -70,7 +77,7 @@ const migrate = async () => {
   });
 
   const candidates = await JobPost.find({ experienceMin: { $exists: false } })
-    .select('_id experience experienceMin experienceMax')
+    .select("_id experience experienceMin experienceMax")
     .sort({ createdAt: 1 })
     .lean();
 
@@ -82,6 +89,7 @@ const migrate = async () => {
   const rollback = [];
   const errorSamples = new Map();
 
+  // flush operation.
   const flush = async () => {
     if (!APPLY || !pending.length) {
       pending = [];
@@ -97,9 +105,12 @@ const migrate = async () => {
 
     if (!range) {
       parseErrors += 1;
-      const key = String(job.experience ?? '(missing)').trim() || '(empty)';
+      const key = String(job.experience ?? "(missing)").trim() || "(empty)";
       errorSamples.set(key, (errorSamples.get(key) || 0) + 1);
-      if (VERBOSE) console.log(`  [parse-error] ${job._id}  ${JSON.stringify(job.experience)}`);
+      if (VERBOSE)
+        console.log(
+          `  [parse-error] ${job._id}  ${JSON.stringify(job.experience)}`,
+        );
       continue;
     }
 
@@ -121,7 +132,9 @@ const migrate = async () => {
     pending.push({
       updateOne: {
         filter: { _id: job._id },
-        update: { $set: { experienceMin: range.min, experienceMax: range.max } },
+        update: {
+          $set: { experienceMin: range.min, experienceMax: range.max },
+        },
         // Do not touch updatedAt — the migration must be invisible in timestamps.
         timestamps: false,
       },
@@ -138,10 +151,10 @@ const migrate = async () => {
     REPORT_PATH,
     JSON.stringify(
       {
-        migration: 'experienceNormalization',
-        mode: APPLY ? 'apply' : 'dry-run',
+        migration: "experienceNormalization",
+        mode: APPLY ? "apply" : "dry-run",
         generatedAt: new Date().toISOString(),
-        fieldsWritten: ['experienceMin', 'experienceMax'],
+        fieldsWritten: ["experienceMin", "experienceMax"],
         totalJobs,
         documentCount: rollback.length,
         documents: rollback,
@@ -149,39 +162,49 @@ const migrate = async () => {
       null,
       2,
     ),
-    'utf8',
+    "utf8",
   );
 
   const skipped = totalJobs - alreadyMigrated - updated - parseErrors;
   const elapsed = ((Date.now() - startedAt) / 1000).toFixed(2);
 
-  line('=');
-  console.log('REPORT');
-  line('-');
+  line("=");
+  console.log("REPORT");
+  line("-");
   console.log(`Total Jobs        : ${totalJobs}`);
-  console.log(`Updated           : ${updated}${APPLY ? '' : '  (would update)'}`);
+  console.log(
+    `Updated           : ${updated}${APPLY ? "" : "  (would update)"}`,
+  );
   console.log(`Skipped           : ${skipped < 0 ? 0 : skipped}`);
   console.log(`Already Migrated  : ${alreadyMigrated}`);
   console.log(`Parse Errors      : ${parseErrors}`);
   console.log(`Documents Written : ${APPLY ? written : 0}`);
   console.log(`Execution Time    : ${elapsed}s`);
   const coverage =
-    totalJobs === 0 ? 0 : Math.round(((alreadyMigrated + updated) / totalJobs) * 10000) / 100;
-  console.log(`Coverage          : ${coverage}%  ${coverage >= 95 ? '[OK]' : '[BELOW 95% GATE]'}`);
-  line('=');
+    totalJobs === 0
+      ? 0
+      : Math.round(((alreadyMigrated + updated) / totalJobs) * 10000) / 100;
+  console.log(
+    `Coverage          : ${coverage}%  ${coverage >= 95 ? "[OK]" : "[BELOW 95% GATE]"}`,
+  );
+  line("=");
   console.log(`Rollback report   : ${REPORT_PATH}`);
 
   if (errorSamples.size) {
-    line('-');
-    console.log('Unparseable `experience` values (value -> count):');
+    line("-");
+    console.log("Unparseable `experience` values (value -> count):");
     [...errorSamples.entries()]
       .sort((a, b) => b[1] - a[1])
-      .forEach(([value, count]) => console.log(`  ${String(count).padStart(5)}  ${JSON.stringify(value)}`));
-    console.log('\nThese jobs are EXCLUDED whenever ?experience= is active.');
+      .forEach(([value, count]) =>
+        console.log(`  ${String(count).padStart(5)}  ${JSON.stringify(value)}`),
+      );
+    console.log("\nThese jobs are EXCLUDED whenever ?experience= is active.");
   }
 
   if (!APPLY) {
-    console.log('\nDRY RUN — nothing was written. Re-run with --apply to persist.');
+    console.log(
+      "\nDRY RUN — nothing was written. Re-run with --apply to persist.",
+    );
   }
 
   await mongoose.connection.close();
@@ -190,6 +213,6 @@ const migrate = async () => {
 migrate()
   .then(() => process.exit(0))
   .catch((error) => {
-    console.error('Experience normalization FAILED:', error);
+    console.error("Experience normalization FAILED:", error);
     process.exit(1);
   });

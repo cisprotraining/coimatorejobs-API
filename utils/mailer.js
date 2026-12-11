@@ -19,6 +19,7 @@ const primaryInboundMailAddress = isProd
   : (process.env.EMAIL_USER || process.env.SUPERADMIN_EMAIL || process.env.MAIL_GENERAL);
 const bounceMailAddress = process.env.MAIL_BOUNCE || defaultFromAddress;
 
+// escapeHtml operation.
 const escapeHtml = (value = '') =>
   String(value ?? '')
     .replace(/&/g, '&amp;')
@@ -141,6 +142,7 @@ transporter.verify((error) => {
 
 // BASE EMAIL SENDER (DO NOT CHANGE UI)
 
+// resolveFromAddress operation.
 const resolveFromAddress = (from) => {
   if (isProd) {
     return `"Coimbatore Jobs" <${defaultFromAddress}>`;
@@ -149,9 +151,11 @@ const resolveFromAddress = (from) => {
   return from || `"Coimbatore Jobs" <${defaultFromAddress}>`;
 };
 
+// sendMail operation.
 const sendMail = async ({ to, subject, html, text = '', cc = [], from, replyTo, attachments = [] }) => {
   try {
     const recipients = cleanRecipients(to);
+    // copies operation.
     const copies = cleanRecipients(cc).filter((email) => !recipients.includes(email));
     if (!recipients.length) throw new Error('No valid primary email recipient');
     const info = await transporter.sendMail({
@@ -176,6 +180,7 @@ const sendMail = async ({ to, subject, html, text = '', cc = [], from, replyTo, 
   }
 };
 
+// resolveFrontendBaseUrl operation.
 const resolveFrontendBaseUrl = () => {
   const raw =
     process.env.FRONTEND_URL ||
@@ -1169,11 +1174,13 @@ const sendJobAlertSetupConfirmationEmail = async ({
   }
 };
 
+// formatEmailValue operation.
 const formatEmailValue = (value) => {
   if (Array.isArray(value)) return value.filter(Boolean).join(', ');
   return value || '-';
 };
 
+// formatEmailDate operation.
 const formatEmailDate = (value) => {
   if (!value) return '-';
   const date = new Date(value);
@@ -1316,6 +1323,7 @@ const sendDemandCandidateStatusEmail = async ({
   }
 };
 
+// formatReceiptCurrency operation.
 const formatReceiptCurrency = (amount = 0, currency = 'INR') =>
   new Intl.NumberFormat('en-IN', {
     style: 'currency',

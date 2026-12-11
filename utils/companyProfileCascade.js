@@ -3,6 +3,7 @@
  * Keep this dependency-injected so the deletion order can be tested without a
  * live database. The caller deletes the CompanyProfile document last.
  */
+// deleteCompanyProfileRelatedData operation.
 export async function deleteCompanyProfileRelatedData({
   profileId,
   JobPost,

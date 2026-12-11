@@ -1,10 +1,10 @@
 // controller/candidateDashboard.controller.js
-import JobPost from '../models/jobs.model.js';
-import JobApply from '../models/jobApply.model.js';
-import SavedJob from '../models/savedJob.model.js';
-import JobAlert from '../models/jobAlert.model.js';
-import CandidateProfile from '../models/candidateProfile.model.js';
-import { publicJobApprovalFilter } from '../utils/publicJobApproval.js';
+import JobPost from "../models/jobs.model.js";
+import JobApply from "../models/jobApply.model.js";
+import SavedJob from "../models/savedJob.model.js";
+import JobAlert from "../models/jobAlert.model.js";
+import CandidateProfile from "../models/candidateProfile.model.js";
+import { publicJobApprovalFilter } from "../utils/publicJobApproval.js";
 
 const candidateDashboardController = {};
 
@@ -12,6 +12,7 @@ const candidateDashboardController = {};
  * Get aggregated dashboard statistics for candidate
  * @route GET /api/v1/candidate-dashboard/stats
  */
+// candidateDashboardController getDashboardStats operation handler.
 candidateDashboardController.getDashboardStats = async (req, res, next) => {
   try {
     const candidateId = req.user.id;
@@ -29,7 +30,7 @@ candidateDashboardController.getDashboardStats = async (req, res, next) => {
           profileCompleteness: 0,
           applicationsThisMonth: 0,
           applicationGrowth: 0,
-        }
+        },
       });
     }
 
@@ -50,39 +51,65 @@ candidateDashboardController.getDashboardStats = async (req, res, next) => {
       thisMonthApps,
       lastMonthApps,
       activeJobs,
-      jobsAddedToday
+      jobsAddedToday,
     ] = await Promise.all([
       JobApply.countDocuments({ candidate: candidateId }),
       SavedJob.countDocuments({ candidate: candidateId }),
       JobAlert.countDocuments({ candidate: candidateId, isActive: true }),
-      JobApply.countDocuments({ candidate: candidateId, createdAt: { $gte: startOfMonth } }),
-      JobApply.countDocuments({ candidate: candidateId, createdAt: { $gte: startOfLastMonth, $lt: startOfMonth } }),
+      JobApply.countDocuments({
+        candidate: candidateId,
+        createdAt: { $gte: startOfMonth },
+      }),
+      JobApply.countDocuments({
+        candidate: candidateId,
+        createdAt: { $gte: startOfLastMonth, $lt: startOfMonth },
+      }),
 
-      JobPost.countDocuments(publicJobApprovalFilter({ status: 'Published' })),
-      JobPost.countDocuments(publicJobApprovalFilter({
-        status: 'Published',
-        createdAt: { $gte: todayStart }
-      }))
+      JobPost.countDocuments(publicJobApprovalFilter({ status: "Published" })),
+      JobPost.countDocuments(
+        publicJobApprovalFilter({
+          status: "Published",
+          createdAt: { $gte: todayStart },
+        }),
+      ),
     ]);
 
     // Match the candidate form's required fields. Attachments and the retired
     // categories field are optional and must not prevent a complete profile.
     const requiredFields = [
-      'fullName', 'jobTitle', 'phone', 'email', 'description', 'age',
-      'gender', 'jobType', 'experience', 'dateOfBirth', 'educationLevels',
-      'languages', 'industry', 'functionalAreas', 'role', 'location.city',
-      'location.completeAddress', 'expectedSalary'
+      "fullName",
+      "jobTitle",
+      "phone",
+      "email",
+      "description",
+      "age",
+      "gender",
+      "jobType",
+      "experience",
+      "dateOfBirth",
+      "educationLevels",
+      "languages",
+      "industry",
+      "functionalAreas",
+      "role",
+      "location.city",
+      "location.completeAddress",
+      "expectedSalary",
     ];
-    if (profile.experience && profile.experience !== 'Fresher') {
-      requiredFields.push('currentSalary');
+    if (profile.experience && profile.experience !== "Fresher") {
+      requiredFields.push("currentSalary");
     }
-    const hasValue = value => {
+    // hasValue operation.
+    const hasValue = (value) => {
       if (Array.isArray(value)) return value.some(hasValue);
-      if (typeof value === 'string') return value.trim().length > 0;
+      if (typeof value === "string") return value.trim().length > 0;
       return value !== null && value !== undefined && value !== false;
     };
-    const filled = requiredFields.filter(field => {
-      const value = field.split('.').reduce((parent, key) => parent?.[key], profile);
+    // filled operation.
+    const filled = requiredFields.filter((field) => {
+      const value = field
+        .split(".")
+        .reduce((parent, key) => parent?.[key], profile);
       return hasValue(value);
     }).length;
 
@@ -90,9 +117,12 @@ candidateDashboardController.getDashboardStats = async (req, res, next) => {
     const completeness = Math.round((filled / requiredFields.length) * 100);
 
     // Application growth calculation
-    const growth = lastMonthApps > 0
-      ? Math.round(((thisMonthApps - lastMonthApps) / lastMonthApps) * 100)
-      : thisMonthApps > 0 ? 100 : 0;
+    const growth =
+      lastMonthApps > 0
+        ? Math.round(((thisMonthApps - lastMonthApps) / lastMonthApps) * 100)
+        : thisMonthApps > 0
+          ? 100
+          : 0;
 
     const stats = {
       appliedJobs: appliedCount,
@@ -117,10 +147,11 @@ candidateDashboardController.getDashboardStats = async (req, res, next) => {
  * Get profile views data for chart
  * @route GET /api/v1/candidate-dashboard/profile-views
  */
+// candidateDashboardController getProfileViewsData operation handler.
 candidateDashboardController.getProfileViewsData = async (req, res, next) => {
   try {
     const candidateId = req.user.id;
-    const { range = '6' } = req.query;
+    const { range = "6" } = req.query;
     const monthsBack = parseInt(range, 10);
 
     const profile = await CandidateProfile.findOne({ candidate: candidateId });
@@ -134,23 +165,29 @@ candidateDashboardController.getProfileViewsData = async (req, res, next) => {
     for (let i = monthsBack - 1; i >= 0; i--) {
       const date = new Date(now.getFullYear(), now.getMonth() - i, 1);
       const year = date.getFullYear();
-      const month = String(date.getMonth() + 1).padStart(2, '0');
+      const month = String(date.getMonth() + 1).padStart(2, "0");
       const key = `${year}-${month}`;
-      const monthName = date.toLocaleString('default', { month: 'long' });
+      const monthName = date.toLocaleString("default", { month: "long" });
 
       // aggregate ALL days of the month
-      const monthEntries = profile.dailyViews.filter(d =>
-        d.date.startsWith(key)
+      const monthEntries = profile.dailyViews.filter((d) =>
+        d.date.startsWith(key),
       );
 
-      const totalViews = monthEntries.reduce((sum, d) => sum + (d.count || 0), 0);
-      const uniqueViews = monthEntries.reduce((sum, d) => sum + (d.unique || 0), 0);
+      const totalViews = monthEntries.reduce(
+        (sum, d) => sum + (d.count || 0),
+        0,
+      );
+      const uniqueViews = monthEntries.reduce(
+        (sum, d) => sum + (d.unique || 0),
+        0,
+      );
 
       views.push({
         month: monthName,
         year,
         totalViews,
-        uniqueViews
+        uniqueViews,
       });
     }
 
@@ -158,7 +195,7 @@ candidateDashboardController.getProfileViewsData = async (req, res, next) => {
       success: true,
       totalViews: profile.profileViews || 0,
       uniqueViewers: profile.uniqueViewers?.length || 0,
-      monthlyData: views.reverse()
+      monthlyData: views.reverse(),
     });
   } catch (error) {
     next(error);
@@ -169,6 +206,7 @@ candidateDashboardController.getProfileViewsData = async (req, res, next) => {
  * Get recent activities
  * @route GET /api/v1/candidate-dashboard/recent-activities
  */
+// candidateDashboardController getRecentActivity operation handler.
 candidateDashboardController.getRecentActivity = async (req, res, next) => {
   try {
     const candidateId = req.user.id;
@@ -176,39 +214,45 @@ candidateDashboardController.getRecentActivity = async (req, res, next) => {
 
     const [apps, saved, alerts] = await Promise.all([
       JobApply.find({ candidate: candidateId })
-        .populate('jobPost', 'title companyProfile')
+        .populate("jobPost", "title companyProfile")
         .sort({ createdAt: -1 })
         .limit(limit)
-        .select('jobPost createdAt status'),
+        .select("jobPost createdAt status"),
       SavedJob.find({ candidate: candidateId })
-        .populate('jobPost', 'title')
+        .populate("jobPost", "title")
         .sort({ createdAt: -1 })
         .limit(limit),
       JobAlert.find({ candidate: candidateId, isActive: true })
         .sort({ createdAt: -1 })
-        .limit(limit)
+        .limit(limit),
     ]);
 
     const activities = [];
 
-    apps.forEach(app => activities.push({
-      type: 'application',
-      message: `Applied to ${app.jobPost?.title || 'a job'}`,
-      time: app.createdAt,
-      status: app.status
-    }));
+    apps.forEach((app) =>
+      activities.push({
+        type: "application",
+        message: `Applied to ${app.jobPost?.title || "a job"}`,
+        time: app.createdAt,
+        status: app.status,
+      }),
+    );
 
-    saved.forEach(s => activities.push({
-      type: 'saved',
-      message: `Saved job: ${s.jobPost?.title || 'Unknown'}`,
-      time: s.createdAt
-    }));
+    saved.forEach((s) =>
+      activities.push({
+        type: "saved",
+        message: `Saved job: ${s.jobPost?.title || "Unknown"}`,
+        time: s.createdAt,
+      }),
+    );
 
-    alerts.forEach(a => activities.push({
-      type: 'alert',
-      message: `Created job alert: ${a.criteria.title || 'Custom Alert'}`,
-      time: a.createdAt
-    }));
+    alerts.forEach((a) =>
+      activities.push({
+        type: "alert",
+        message: `Created job alert: ${a.criteria.title || "Custom Alert"}`,
+        time: a.createdAt,
+      }),
+    );
 
     // Sort all by time
     activities.sort((a, b) => new Date(b.time) - new Date(a.time));
@@ -228,33 +272,33 @@ candidateDashboardController.getRecentActivity = async (req, res, next) => {
 candidateDashboardController.getApplicationTrends = async (req, res, next) => {
   try {
     const candidateId = req.user.id;
-    const period = req.query.period || 'monthly'; // monthly, weekly, daily
+    const period = req.query.period || "monthly"; // monthly, weekly, daily
 
     const startDate = new Date();
-    if (period === 'daily') {
+    if (period === "daily") {
       startDate.setDate(startDate.getDate() - 30);
-    } else if (period === 'weekly') {
+    } else if (period === "weekly") {
       startDate.setDate(startDate.getDate() - 84); // ~12 weeks
     } else {
       startDate.setMonth(startDate.getMonth() - 12); // 12 months
     }
 
     let groupBy = {};
-    if (period === 'daily') {
+    if (period === "daily") {
       groupBy = {
-        year: { $year: '$createdAt' },
-        month: { $month: '$createdAt' },
-        day: { $dayOfMonth: '$createdAt' },
+        year: { $year: "$createdAt" },
+        month: { $month: "$createdAt" },
+        day: { $dayOfMonth: "$createdAt" },
       };
-    } else if (period === 'weekly') {
+    } else if (period === "weekly") {
       groupBy = {
-        year: { $year: '$createdAt' },
-        week: { $week: '$createdAt' },
+        year: { $year: "$createdAt" },
+        week: { $week: "$createdAt" },
       };
     } else {
       groupBy = {
-        year: { $year: '$createdAt' },
-        month: { $month: '$createdAt' },
+        year: { $year: "$createdAt" },
+        month: { $month: "$createdAt" },
       };
     }
 
@@ -269,23 +313,30 @@ candidateDashboardController.getApplicationTrends = async (req, res, next) => {
         $group: {
           _id: groupBy,
           total: { $sum: 1 },
-          pending: { $sum: { $cond: [{ $eq: ['$status', 'Pending'] }, 1, 0] } },
-          reviewed: { $sum: { $cond: [{ $eq: ['$status', 'Reviewed'] }, 1, 0] } },
-          accepted: { $sum: { $cond: [{ $eq: ['$status', 'Accepted'] }, 1, 0] } },
-          rejected: { $sum: { $cond: [{ $eq: ['$status', 'Rejected'] }, 1, 0] } },
+          pending: { $sum: { $cond: [{ $eq: ["$status", "Pending"] }, 1, 0] } },
+          reviewed: {
+            $sum: { $cond: [{ $eq: ["$status", "Reviewed"] }, 1, 0] },
+          },
+          accepted: {
+            $sum: { $cond: [{ $eq: ["$status", "Accepted"] }, 1, 0] },
+          },
+          rejected: {
+            $sum: { $cond: [{ $eq: ["$status", "Rejected"] }, 1, 0] },
+          },
         },
       },
-      { $sort: { '_id.year': 1, '_id.month': 1, '_id.day': 1, '_id.week': 1 } },
+      { $sort: { "_id.year": 1, "_id.month": 1, "_id.day": 1, "_id.week": 1 } },
     ]);
 
-    const formatted = trends.map(t => {
+    // formatted operation.
+    const formatted = trends.map((t) => {
       let dateLabel;
-      if (period === 'daily') {
-        dateLabel = `${t._id.year}-${String(t._id.month).padStart(2,'0')}-${String(t._id.day).padStart(2,'0')}`;
-      } else if (period === 'weekly') {
+      if (period === "daily") {
+        dateLabel = `${t._id.year}-${String(t._id.month).padStart(2, "0")}-${String(t._id.day).padStart(2, "0")}`;
+      } else if (period === "weekly") {
         dateLabel = `Week ${t._id.week}, ${t._id.year}`;
       } else {
-        dateLabel = `${t._id.year}-${String(t._id.month).padStart(2,'0')}`;
+        dateLabel = `${t._id.year}-${String(t._id.month).padStart(2, "0")}`;
       }
 
       return {
@@ -301,7 +352,7 @@ candidateDashboardController.getApplicationTrends = async (req, res, next) => {
     res.status(200).json({
       success: true,
       period,
-      data: formatted
+      data: formatted,
     });
   } catch (error) {
     next(error);
@@ -312,31 +363,40 @@ candidateDashboardController.getApplicationTrends = async (req, res, next) => {
  * Get job type distribution (pie chart)
  * @route GET /api/v1/candidate-dashboard/job-type-distribution
  */
-candidateDashboardController.getJobTypeDistribution = async (req, res, next) => {
+// candidateDashboardController getJobTypeDistribution operation handler.
+candidateDashboardController.getJobTypeDistribution = async (
+  req,
+  res,
+  next,
+) => {
   try {
     const candidateId = req.user.id;
 
-    const appliedJobs = await JobApply.find({ candidate: candidateId })
-      .populate('jobPost', 'jobType');
+    const appliedJobs = await JobApply.find({
+      candidate: candidateId,
+    }).populate("jobPost", "jobType");
 
+    // distribution operation.
     const distribution = appliedJobs.reduce((acc, app) => {
-      const type = app.jobPost?.jobType || 'Unknown';
+      const type = app.jobPost?.jobType || "Unknown";
       acc[type] = (acc[type] || 0) + 1;
       return acc;
     }, {});
 
+    // total operation.
     const total = Object.values(distribution).reduce((a, b) => a + b, 0);
 
+    // formatted operation.
     const formatted = Object.entries(distribution).map(([type, count]) => ({
       jobType: type,
       count,
-      percentage: total > 0 ? Math.round((count / total) * 100) : 0
+      percentage: total > 0 ? Math.round((count / total) * 100) : 0,
     }));
 
     res.status(200).json({
       success: true,
       distribution: formatted,
-      totalApplications: total
+      totalApplications: total,
     });
   } catch (error) {
     next(error);

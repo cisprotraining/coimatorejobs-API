@@ -2,6 +2,7 @@ import { publicJobApprovalFilter } from './publicJobApproval.js';
 import { toPublicJob } from './publicJobSerializer.js';
 
 const JOB_FIELDS = 'title slug jobType offeredSalary salary experience location applicationDeadline status createdAt companyProfile industry collarCategory';
+// jobCards operation.
 const jobCards = (query) => query
   .select(JOB_FIELDS)
   .populate({ path: 'companyProfile', select: 'companyName logo slug', skipInvalidIds: true })
@@ -36,7 +37,9 @@ export async function loadPublicHome({ Homepage, JobPost, CompanyProfile, Indust
       } },
     ]),
   ]);
+  // counts operation.
   const counts = new Map((summaries[0]?.counts || []).map(c => [String(c._id), c.count]));
+  // byId operation.
   const byId = new Map(companies.map(c => [String(c._id), c]));
   const jobs = selectedJobs.length || !featuredIds.length ? selectedJobs : await jobCards(JobPost.find(live));
   return {

@@ -9,24 +9,27 @@
 // every other caller, so a dry-run cron reports what it would withdraw without
 // contacting Google.
 // ---------------------------------------------------------------------------
-import mongoose from 'mongoose';
+import mongoose from "mongoose";
 
-import '../config/env.js';
-import connectToDatabase from '../database/mongodb.js';
-import { sweepExpiredJobs } from '../utils/indexingExpirySweep.js';
+import "../config/env.js";
+import connectToDatabase from "../database/mongodb.js";
+import { sweepExpiredJobs } from "../utils/indexingExpirySweep.js";
 
+// parseLimit operation.
 const parseLimit = () => {
-  const arg = process.argv.find((value) => value.startsWith('--limit='));
-  const parsed = arg ? Number(arg.split('=')[1]) : NaN;
+  // arg operation.
+  const arg = process.argv.find((value) => value.startsWith("--limit="));
+  const parsed = arg ? Number(arg.split("=")[1]) : NaN;
   return Number.isFinite(parsed) && parsed > 0 ? Math.min(parsed, 200) : 50;
 };
 
+// main operation.
 const main = async () => {
   await connectToDatabase();
   const summary = await sweepExpiredJobs({ limit: parseLimit() });
 
-  console.log('\nExpiry sweep summary');
-  console.log('--------------------');
+  console.log("\nExpiry sweep summary");
+  console.log("--------------------");
   console.log(`Scanned           : ${summary.scanned}`);
   console.log(`Already withdrawn : ${summary.alreadyWithdrawn}`);
   console.log(`Submitted         : ${summary.submitted}`);
@@ -38,7 +41,7 @@ const main = async () => {
 };
 
 main().catch(async (error) => {
-  console.error('Expiry sweep failed:', error.message);
+  console.error("Expiry sweep failed:", error.message);
   try {
     await mongoose.disconnect();
   } catch {

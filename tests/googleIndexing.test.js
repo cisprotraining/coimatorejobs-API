@@ -28,6 +28,7 @@ const SITE = 'https://coimbatorejobs.in';
 const JOB_URL = `${SITE}/job/video-editor-jobs-in-coimbatore-mec-groups`;
 
 /** Applies a known environment for one test, then restores it. */
+// withEnv operation.
 const withEnv = (overrides, fn) => {
   const keys = [
     'GOOGLE_INDEXING_ENABLED',
@@ -38,6 +39,7 @@ const withEnv = (overrides, fn) => {
     'GOOGLE_INDEXING_SITE_URL',
     'FRONTEND_URL',
   ];
+  // saved operation.
   const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
 
   const applied = {
@@ -66,15 +68,18 @@ const withEnv = (overrides, fn) => {
 };
 
 /** Records every write the service attempts, in place of Mongo. */
+// makeLogStore operation.
 const makeLogStore = () => {
   const records = [];
   return { records, record: async (entry) => { records.push(entry); } };
 };
 
 /** Mock fetch that replays a queued list of responses and captures requests. */
+// makeFetch operation.
 const makeFetch = (responses) => {
   const calls = [];
   const queue = [...responses];
+  // fetchImpl operation.
   const fetchImpl = async (url, init) => {
     calls.push({ url, init, body: init?.body ? JSON.parse(init.body) : null });
     const next = queue.length > 1 ? queue.shift() : queue[0];
@@ -93,6 +98,7 @@ const makeFetch = (responses) => {
 const silentLogger = { log() {}, warn() {}, error() {} };
 
 /** Service wired to mocks: no real token, no real network, no real Mongo. */
+// makeService operation.
 const makeService = (responses, extra = {}) => {
   const logStore = makeLogStore();
   const { fetchImpl, calls } = makeFetch(responses);

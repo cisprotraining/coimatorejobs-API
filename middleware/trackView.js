@@ -5,23 +5,24 @@
  * - Creates or updates today's entry with count & unique
  * - Prevents duplicate unique counts per candidate per day
  */
-import CompanyProfile from '../models/companyProfile.model.js';
+import CompanyProfile from "../models/companyProfile.model.js";
 
+// trackView operation.
 const trackView = async (req, res, next) => {
-  if (req.method === 'HEAD') return next();
+  if (req.method === "HEAD") return next();
   try {
-    if (!req.user || req.user.role !== 'candidate') return next();
+    if (!req.user || req.user.role !== "candidate") return next();
 
     const profileId = req.params.id;
     if (!profileId) return next();
 
     const candidateId = req.user.id;
-    const today = new Date().toISOString().split('T')[0]; // YYYY-MM-DD
+    const today = new Date().toISOString().split("T")[0]; // YYYY-MM-DD
 
     //  Increment total profile views
     await CompanyProfile.updateOne(
       { _id: profileId },
-      { $inc: { profileViews: 1 } }
+      { $inc: { profileViews: 1 } },
     );
 
     // Check if candidate already viewed today
@@ -40,7 +41,7 @@ const trackView = async (req, res, next) => {
     // Update dailyViews
     const dailyViewExists = await CompanyProfile.exists({
       _id: profileId,
-      'dailyViews.date': today,
+      "dailyViews.date": today,
     });
 
     if (!dailyViewExists) {
@@ -63,16 +64,16 @@ const trackView = async (req, res, next) => {
                   },
                 }),
           },
-        }
+        },
       );
     } else {
       // Today exists → increment count
       await CompanyProfile.updateOne(
-        { _id: profileId, 'dailyViews.date': today },
+        { _id: profileId, "dailyViews.date": today },
         {
           $inc: {
-            'dailyViews.$.count': 1,
-            ...(alreadyViewedToday ? {} : { 'dailyViews.$.unique': 1 }),
+            "dailyViews.$.count": 1,
+            ...(alreadyViewedToday ? {} : { "dailyViews.$.unique": 1 }),
           },
           ...(alreadyViewedToday
             ? {}
@@ -84,12 +85,11 @@ const trackView = async (req, res, next) => {
                   },
                 },
               }),
-        }
+        },
       );
     }
-
   } catch (err) {
-    console.error('View tracking error:', err.message);
+    console.error("View tracking error:", err.message);
   }
 
   next();

@@ -76,8 +76,10 @@
 /**
  * Calculate total experience (returns human-readable range)
  */
+// calculateTotalExperience operation.
 export function calculateTotalExperience(experiences) {
   if (!experiences || experiences.length === 0) return 'Less than 1 year';
+  // totalYears operation.
   const totalYears = experiences.reduce((total, exp) => {
     const start = new Date(exp.startDate);
     const end = exp.current ? new Date() : new Date(exp.endDate);
@@ -95,6 +97,7 @@ export function calculateTotalExperience(experiences) {
  * Match candidate profile/resume to a Resume Alert using a Weighted Scoring System.
  * Returns { matched: Boolean, matchScore: Number }
  */
+// matchResumeToAlert operation.
 export function matchResumeToAlert(doc, criteria) {
   const isResume = doc.personalInfo !== undefined;
   const profile = isResume ? doc.personalInfo : doc;
@@ -106,6 +109,7 @@ export function matchResumeToAlert(doc, criteria) {
   const profileFunctionalAreas = doc.functionalAreas || [];
   
   const experience = isResume ? calculateTotalExperience(doc.experience) : doc.experience;
+  // educationLevels operation.
   const educationLevels = isResume ? (doc.education || []).map((edu) => edu.degree) : doc.educationLevels || [];
   const location = profile.location || {};
   const expectedSalary = profile.expectedSalary || '';
@@ -134,6 +138,7 @@ export function matchResumeToAlert(doc, criteria) {
     // Calculate how many of the required skills the candidate actually has
     let matchedSkillsCount = 0;
     criteria.skills.forEach(reqSkill => {
+      // hasSkill operation.
       const hasSkill = profileSkills.some(pSkill => 
         pSkill.toString() === reqSkill.toString() || pSkill._id?.toString() === reqSkill.toString()
       );
@@ -192,6 +197,7 @@ export function matchResumeToAlert(doc, criteria) {
   // 5. MEDIUM PRIORITY: KEYWORDS (10 Points)
   if (criteria.keywords?.length > 0) {
     maxPossibleScore += WEIGHTS.KEYWORDS;
+    // textToSearch operation.
     const textToSearch = `${profile.jobTitle || ''} ${profile.description || ''} ${profileSkills.map(s => s.name || '').join(' ')}`.toLowerCase();
     
     let matchedKeywordsCount = 0;
@@ -205,6 +211,7 @@ export function matchResumeToAlert(doc, criteria) {
   // 6. MEDIUM PRIORITY: EDUCATION (5 Points)
   if (criteria.educationLevels?.length > 0) {
     maxPossibleScore += WEIGHTS.EDUCATION;
+    // hasMatch operation.
     const hasMatch = criteria.educationLevels.some((edu) => educationLevels.includes(edu));
     if (hasMatch) earnedScore += WEIGHTS.EDUCATION;
   }

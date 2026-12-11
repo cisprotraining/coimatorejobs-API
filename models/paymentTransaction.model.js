@@ -1,16 +1,17 @@
-import mongoose from 'mongoose';
+// Payment gateway transaction, status, and receipt schema
+import mongoose from "mongoose";
 
 const paymentTransactionSchema = new mongoose.Schema(
   {
     employer: {
       type: mongoose.Schema.Types.ObjectId,
-      ref: 'User',
+      ref: "User",
       required: true,
       index: true,
     },
     paymentPlan: {
       type: mongoose.Schema.Types.ObjectId,
-      ref: 'PaymentPlan',
+      ref: "PaymentPlan",
       required: true,
       index: true,
     },
@@ -21,19 +22,19 @@ const paymentTransactionSchema = new mongoose.Schema(
     },
     currency: {
       type: String,
-      default: 'INR',
+      default: "INR",
       uppercase: true,
       trim: true,
     },
     status: {
       type: String,
-      enum: ['created', 'paid', 'failed'],
-      default: 'created',
+      enum: ["created", "paid", "failed"],
+      default: "created",
       index: true,
     },
     mode: {
       type: String,
-      enum: ['test', 'live'],
+      enum: ["test", "live"],
       required: true,
     },
     razorpayOrderId: {
@@ -86,6 +87,9 @@ const paymentTransactionSchema = new mongoose.Schema(
 
 paymentTransactionSchema.index({ employer: 1, createdAt: -1 });
 
-const PaymentTransaction = mongoose.model('PaymentTransaction', paymentTransactionSchema);
+const PaymentTransaction = mongoose.model(
+  "PaymentTransaction",
+  paymentTransactionSchema,
+);
 
 export default PaymentTransaction;

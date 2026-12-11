@@ -73,6 +73,7 @@ const ROLES = [
   { _id: 'r7', name: 'Accountant', slug: 'accountant', isActive: true },
 ];
 
+// matches operation.
 const matches = (row, filter) =>
   Object.entries(filter).every(([key, cond]) => {
     const value = row[key];
@@ -81,16 +82,21 @@ const matches = (row, filter) =>
     return value === cond;
   });
 
+// stubFind operation.
 const stubFind = (Model, rows) => {
   const original = Model.find;
+  // Model find operation handler.
   Model.find = (filter = {}) => {
+    // result operation.
     const result = rows.filter((row) => matches(row, filter));
+    // chain operation.
     const chain = { select: () => chain, lean: async () => result };
     return chain;
   };
   return () => { Model.find = original; };
 };
 
+// withStubs operation.
 const withStubs = async (fn) => {
   const restore = [stubFind(Industry, INDUSTRIES), stubFind(Role, ROLES)];
   try { await fn(); } finally { restore.forEach((undo) => undo()); }
@@ -125,6 +131,7 @@ test('resolver: same-name roles under suffixed slugs resolve together', () =>
 // ---------------------------------------------------------------------------
 test('hub summary counts equivalent records under the canonical name', () => {
   const now = new Date('2026-09-01T00:00:00Z');
+  // job operation.
   const job = (industry, role) => ({
     status: 'Published',
     applicationDeadline: '2026-12-01T00:00:00Z',

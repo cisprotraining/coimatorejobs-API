@@ -6,9 +6,12 @@ export const EMPLOYER_LIKE_ROLES = ['employer', 'hr-admin', 'sub-admin', 'supera
 // Roles that can manage users/system
 export const PLATFORM_ADMIN_ROLES = ['superadmin'];
 
+// isEmployerLike operation.
 export const isEmployerLike = (role) => EMPLOYER_LIKE_ROLES.includes(role);
+// isPlatformAdmin operation.
 export const isPlatformAdmin = (role) => PLATFORM_ADMIN_ROLES.includes(role);
 
+// getEffectiveEmployerId operation.
 export const getEffectiveEmployerId = (user) =>
   user?.employerOwnerId || user?.parentEmployer || user?.id || user?._id;
 
@@ -27,6 +30,7 @@ export const getEffectiveEmployerId = (user) =>
  * @param {Object} user - Logged-in user
  * @returns {Boolean}
  */
+// canManageJob operation.
 export const canManageJob = (jobPost, user) => {
 
   if (!jobPost || !user) return false;
@@ -56,6 +60,7 @@ export const canManageJob = (jobPost, user) => {
  * @param {Object} user - Logged-in user
  * @returns {Object} MongoDB query
  */
+// buildJobQueryForUser operation.
 export const buildJobQueryForUser = (user) => {
   if (!user) return { _id: null };
 
@@ -97,6 +102,7 @@ export const buildJobQueryForUser = (user) => {
  * @param {Object} user - User object
  * @returns {Object} - Filter object for queries
  */
+// buildDashboardFilter operation.
 export const buildDashboardFilter = (user, collection) => {
   if (!user) return {};
   
@@ -146,6 +152,7 @@ export const buildDashboardFilter = (user, collection) => {
  * @param {string} role - User role
  * @returns {boolean} - True if can view platform stats
  */
+// canViewPlatformStats operation.
 export const canViewPlatformStats = (role) => {
   return ['hr-admin', 'sub-admin', 'superadmin'].includes(role);
 };
@@ -156,6 +163,7 @@ export const canViewPlatformStats = (role) => {
  * @param {string} employerId - Employer ID to check
  * @returns {boolean} - True if can view employer stats
  */
+// canViewEmployerStats operation.
 export const canViewEmployerStats = (user, employerId) => {
   if (!user || !employerId) return false;
   

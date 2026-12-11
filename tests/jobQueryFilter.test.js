@@ -27,6 +27,7 @@ import {
   deriveSalaryNorm,
 } from '../utils/jobNormalization.js';
 
+// oid operation.
 const oid = (n) => `0000000000000000000000${String(n).padStart(2, '0')}`;
 
 // ===========================================================================
@@ -216,6 +217,7 @@ test('salary filter omits the open bound', () => {
 
 test('LPA bands use monthly-normalized bounds and preserve overlap for salary ranges', () => {
   const bands = ['0-16667', '16667-33333', '33333-50000', '50000-66667', '66667-'];
+  // filters operation.
   const filters = bands.map((salary) => buildJobFilter(parseJobQuery({ salary }), {}));
 
   assert.deepEqual(filters[0]['salaryNorm.min'], { $lte: 16667 });
@@ -230,6 +232,7 @@ test('LPA bands use monthly-normalized bounds and preserve overlap for salary ra
 
   // 2–5 LPA is normalized to about 16,667–41,667/month and overlaps both bands.
   const annualRange = { min: 16667, max: 41667 };
+  // overlaps operation.
   const overlaps = (filter) =>
     annualRange.min <= filter['salaryNorm.min'].$lte &&
     annualRange.max >= filter['salaryNorm.max']?.$gte;
@@ -266,6 +269,7 @@ test('jobType: legacy aliases map to canonical tokens', () => {
 
 test('jobType: DB patterns tolerate real stored spellings', () => {
   const filter = buildJobFilter(parseJobQuery({ jobType: 'freelancer,full-time' }), {});
+  // matches operation.
   const matches = (value) => filter.jobType.$in.some((re) => re.test(value));
   assert.ok(matches('Free Lancer'));
   assert.ok(matches('Freelance'));
@@ -368,6 +372,7 @@ test('no forbidden Mongo operators are ever emitted', () => {
     { textTargets: { roleIds: [oid(1)] }, industry: { ids: [oid(2)] }, role: { ids: [oid(3)] },
       company: { ids: [oid(4)] }, location: { name: 'Coimbatore' }, skills: { ids: [oid(5)] } },
   );
+  // serialized operation.
   const serialized = JSON.stringify(filter, (k, v) => (v instanceof RegExp ? v.source : v));
   for (const forbidden of ['$where', '$expr', '$function', '$accumulator']) {
     assert.equal(serialized.includes(forbidden), false, `${forbidden} must not appear`);

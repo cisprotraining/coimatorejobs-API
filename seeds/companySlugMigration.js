@@ -25,34 +25,36 @@
 //   npm run migrate:company-slugs -- --apply   # real run
 //   node seeds/companySlugMigration.js --apply --verbose
 // ---------------------------------------------------------------------------
-import dotenv from 'dotenv';
-import mongoose from 'mongoose';
-import connectToDatabase from '../database/mongodb.js';
-import CompanyProfile from '../models/companyProfile.model.js';
-import JobPost from '../models/jobs.model.js';
-import { normalizeCompanyName } from '../utils/jobSlug.js';
+import dotenv from "dotenv";
+import mongoose from "mongoose";
+import connectToDatabase from "../database/mongodb.js";
+import CompanyProfile from "../models/companyProfile.model.js";
+import JobPost from "../models/jobs.model.js";
+import { normalizeCompanyName } from "../utils/jobSlug.js";
 
 const args = process.argv.slice(2);
-const APPLY = args.includes('--apply');
-const VERBOSE = args.includes('--verbose');
+const APPLY = args.includes("--apply");
+const VERBOSE = args.includes("--verbose");
 
 const BATCH_SIZE = 500;
-const line = (char = '-') => console.log(char.repeat(78));
+// line operation.
+const line = (char = "-") => console.log(char.repeat(78));
 
+// migrateCompanySlugs operation.
 const migrateCompanySlugs = async () => {
   dotenv.config();
   await connectToDatabase();
 
-  line('=');
+  line("=");
   console.log(
-    `Company slug migration — ${APPLY ? 'REAL RUN (writes enabled)' : 'DRY RUN (no writes)'}`,
+    `Company slug migration — ${APPLY ? "REAL RUN (writes enabled)" : "DRY RUN (no writes)"}`,
   );
-  console.log('Target: CompanyProfile.slug, derived from companyName');
-  line('=');
+  console.log("Target: CompanyProfile.slug, derived from companyName");
+  line("=");
 
   // Oldest first so collision suffixes are assigned deterministically.
   const companies = await CompanyProfile.find({})
-    .select('_id companyName slug status allowInSearch createdAt')
+    .select("_id companyName slug status allowInSearch createdAt")
     .sort({ createdAt: 1 })
     .lean();
 
@@ -60,7 +62,9 @@ const migrateCompanySlugs = async () => {
   // you can see how many slugs would back a real landing page — the route
   // itself gates on this, so a slug for a company with no live jobs is inert.
   const publishedCompanyIds = new Set(
-    (await JobPost.distinct('companyProfile', { status: 'Published' })).map(String),
+    (await JobPost.distinct("companyProfile", { status: "Published" })).map(
+      String,
+    ),
   );
 
   const claimed = new Set(
@@ -75,6 +79,7 @@ const migrateCompanySlugs = async () => {
   let written = 0;
   let pending = [];
 
+  // flush operation.
   const flush = async () => {
     if (!APPLY || !pending.length) {
       pending = [];
@@ -95,7 +100,9 @@ const migrateCompanySlugs = async () => {
     const base = normalizeCompanyName(company.companyName);
     if (!base) {
       unslugifiable += 1;
-      console.warn(`  [skip] ${company._id} has no slugifiable companyName: "${company.companyName}"`);
+      console.warn(
+        `  [skip] ${company._id} has no slugifiable companyName: "${company.companyName}"`,
+      );
       continue;
     }
 
@@ -112,7 +119,9 @@ const migrateCompanySlugs = async () => {
     if (publishedCompanyIds.has(String(company._id))) withPublishedJobs += 1;
 
     if (VERBOSE) {
-      console.log(`  ${company._id}  "${company.companyName}"  ->  ${candidate}`);
+      console.log(
+        `  ${company._id}  "${company.companyName}"  ->  ${candidate}`,
+      );
     }
 
     pending.push({
@@ -129,9 +138,11 @@ const migrateCompanySlugs = async () => {
 
   const total = companies.length;
   const coverage =
-    total === 0 ? 0 : Math.round(((generated + alreadyHadSlug) / total) * 10000) / 100;
+    total === 0
+      ? 0
+      : Math.round(((generated + alreadyHadSlug) / total) * 10000) / 100;
 
-  line('=');
+  line("=");
   console.log(`Total company profiles     : ${total}`);
   console.log(`Already had a slug (kept)  : ${alreadyHadSlug}`);
   console.log(`Slugs generated            : ${generated}`);
@@ -139,19 +150,25 @@ const migrateCompanySlugs = async () => {
   console.log(`Collisions suffixed        : ${collisions}`);
   console.log(`Unslugifiable (skipped)    : ${unslugifiable}`);
   console.log(`COVERAGE                   : ${coverage}%`);
-  console.log(`Documents written          : ${APPLY ? written : 0}${APPLY ? '' : '  (dry run)'}`);
-  line('=');
+  console.log(
+    `Documents written          : ${APPLY ? written : 0}${APPLY ? "" : "  (dry run)"}`,
+  );
+  line("=");
 
   if (collisions === 0 && unslugifiable === 0) {
-    console.log('No collisions and nothing unslugifiable — safe to tighten');
-    console.log('CompanyProfile.slug to a unique index in a follow-up change.');
+    console.log("No collisions and nothing unslugifiable — safe to tighten");
+    console.log("CompanyProfile.slug to a unique index in a follow-up change.");
   } else if (collisions > 0) {
-    console.log(`${collisions} collision(s) were suffixed. Review them before making`);
-    console.log('the slug index unique.');
+    console.log(
+      `${collisions} collision(s) were suffixed. Review them before making`,
+    );
+    console.log("the slug index unique.");
   }
 
   if (!APPLY) {
-    console.log('\nDRY RUN — nothing was written. Re-run with --apply to persist.');
+    console.log(
+      "\nDRY RUN — nothing was written. Re-run with --apply to persist.",
+    );
   }
 
   await mongoose.connection.close();
@@ -160,6 +177,6 @@ const migrateCompanySlugs = async () => {
 migrateCompanySlugs()
   .then(() => process.exit(0))
   .catch((error) => {
-    console.error('Company slug migration failed:', error);
+    console.error("Company slug migration failed:", error);
     process.exit(1);
   });

@@ -1,3 +1,4 @@
+// Candidate resume download usage and audit schema
 import mongoose from "mongoose";
 
 const resumeDownloadLogSchema = new mongoose.Schema(
@@ -28,11 +29,14 @@ const resumeDownloadLogSchema = new mongoose.Schema(
       min: 0,
     },
   },
-  { timestamps: true }
+  { timestamps: true },
 );
 
 resumeDownloadLogSchema.index({ employer: 1, dayKey: 1, downloadedAt: -1 });
 
-const ResumeDownloadLog = mongoose.model("ResumeDownloadLog", resumeDownloadLogSchema);
+const ResumeDownloadLog = mongoose.model(
+  "ResumeDownloadLog",
+  resumeDownloadLogSchema,
+);
 
 export default ResumeDownloadLog;

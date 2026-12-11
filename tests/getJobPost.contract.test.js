@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import JobPost from '../models/jobs.model.js';
 import jobsController from '../controller/jobs.controller.js';
 
+// invoke operation.
 const invoke = async (job, param = 'assistant-manager-india-695e01c99b4c5858c1a109df') => {
   const calls = [];
   const originals = { findOne: JobPost.findOne, updateOne: JobPost.updateOne, exists: JobPost.exists };
@@ -12,8 +13,11 @@ const invoke = async (job, param = 'assistant-manager-india-695e01c99b4c5858c1a1
     select: (fields) => { calls.push(['select', fields]); return chain; },
     then: (resolve, reject) => Promise.resolve(job).then(resolve, reject),
   };
+  // JobPost findOne operation handler.
   JobPost.findOne = (query) => { calls.push(['findOne', query]); return chain; };
+  // JobPost updateOne operation handler.
   JobPost.updateOne = () => { throw new Error('A public detail GET must not update stored jobs'); };
+  // JobPost exists operation handler.
   JobPost.exists = () => { throw new Error('A public detail GET must not generate a new jobId'); };
   const res = { code: null, body: null, status(code) { this.code = code; return this; }, json(body) { this.body = body; return this; } };
   let error;
@@ -53,6 +57,7 @@ test('approval-pending job detail is hidden from public requests', async () => {
 test('detail populates tolerate invalid legacy IDs including nested company industry', async () => {
   const result = await invoke({ _id: '695e01c99b4c5858c1a109df', status: 'Published', title: 'Developer' });
   assert.equal(result.error, undefined);
+  // populates operation.
   const populates = result.calls.filter(([method]) => method === 'populate').map(([, options]) => options);
   assert.deepEqual(populates.map((item) => item.path), ['companyProfile', 'functionalAreas', 'industry', 'role', 'skills']);
   assert.ok(populates.every((item) => item.skipInvalidIds === true));

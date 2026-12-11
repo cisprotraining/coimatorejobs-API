@@ -55,11 +55,13 @@ export const ROLE_CANONICAL_GROUPS = [
 ];
 
 /** Lowercase alphanumerics only — "IT / Software" and "it-software" share a key. */
+// taxonomyKey operation.
 export const taxonomyKey = (value) =>
   String(value ?? '')
     .toLowerCase()
     .replace(/[^a-z0-9]/g, '');
 
+// buildIndex operation.
 const buildIndex = (groups) => {
   const index = new Map();
   groups.forEach((group) => {
@@ -72,12 +74,17 @@ const buildIndex = (groups) => {
 const INDUSTRY_INDEX = buildIndex(INDUSTRY_CANONICAL_GROUPS);
 const ROLE_INDEX = buildIndex(ROLE_CANONICAL_GROUPS);
 
+// lookup operation.
 const lookup = (index, value) => index.get(taxonomyKey(value)) || null;
 
 /** Canonical display name for an industry (the input when it is not grouped). */
+// canonicalIndustryName operation.
 export const canonicalIndustryName = (name) => lookup(INDUSTRY_INDEX, name)?.canonical || name;
+// canonicalRoleName operation.
 export const canonicalRoleName = (name) => lookup(ROLE_INDEX, name)?.canonical || name;
 
 /** Every name in the value's group (canonical first), or null when ungrouped. */
+// industryGroupNames operation.
 export const industryGroupNames = (value) => lookup(INDUSTRY_INDEX, value)?.names || null;
+// roleGroupNames operation.
 export const roleGroupNames = (value) => lookup(ROLE_INDEX, value)?.names || null;

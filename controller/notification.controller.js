@@ -1,21 +1,25 @@
-import Notification from '../models/notification.model.js';
-import '../models/jobApply.model.js';
-import '../models/jobs.model.js';
-import { NotFoundError } from '../utils/errors.js';
+import Notification from "../models/notification.model.js";
+import "../models/jobApply.model.js";
+import "../models/jobs.model.js";
+import { NotFoundError } from "../utils/errors.js";
 
 const notificationController = {};
 
+// buildOwnerQuery operation.
 const buildOwnerQuery = (userId) => ({
   $or: [{ user: userId }, { candidate: userId }],
 });
 
-const getOwnerId = (notification) => notification?.user || notification?.candidate;
+// getOwnerId operation.
+const getOwnerId = (notification) =>
+  notification?.user || notification?.candidate;
 
 /**
  * Get all notifications for the logged-in user
  * @route GET /api/v1/candidate-dashboard/notifications
  * @access Private
  */
+// notificationController getNotifications operation handler.
 notificationController.getNotifications = async (req, res, next) => {
   try {
     const userId = req.user.id;
@@ -29,12 +33,12 @@ notificationController.getNotifications = async (req, res, next) => {
     };
 
     if (isRead !== undefined) {
-      query.isRead = isRead === 'true';
+      query.isRead = isRead === "true";
     }
 
     const notifications = await Notification.find(query)
-      .populate('jobPost', 'title companyProfile')
-      .populate('application')
+      .populate("jobPost", "title companyProfile")
+      .populate("application")
       .sort({ createdAt: -1 })
       .limit(parseInt(limit, 10))
       .skip((parseInt(page, 10) - 1) * parseInt(limit, 10));
@@ -64,6 +68,7 @@ notificationController.getNotifications = async (req, res, next) => {
  * @route PUT /api/v1/candidate-dashboard/notifications/:id/read
  * @access Private
  */
+// notificationController markAsRead operation handler.
 notificationController.markAsRead = async (req, res, next) => {
   try {
     const userId = req.user.id;
@@ -73,7 +78,7 @@ notificationController.markAsRead = async (req, res, next) => {
     const ownerId = getOwnerId(notification);
 
     if (!notification || ownerId?.toString() !== userId.toString()) {
-      throw new NotFoundError('Notification not found');
+      throw new NotFoundError("Notification not found");
     }
 
     notification.isRead = true;
@@ -81,7 +86,7 @@ notificationController.markAsRead = async (req, res, next) => {
 
     return res.status(200).json({
       success: true,
-      message: 'Notification marked as read',
+      message: "Notification marked as read",
       notification,
     });
   } catch (error) {
@@ -94,18 +99,19 @@ notificationController.markAsRead = async (req, res, next) => {
  * @route PUT /api/v1/candidate-dashboard/notifications/mark-all-read
  * @access Private
  */
+// notificationController markAllAsRead operation handler.
 notificationController.markAllAsRead = async (req, res, next) => {
   try {
     const userId = req.user.id;
 
     const result = await Notification.updateMany(
       { ...buildOwnerQuery(userId), isRead: false },
-      { isRead: true }
+      { isRead: true },
     );
 
     return res.status(200).json({
       success: true,
-      message: 'All notifications marked as read',
+      message: "All notifications marked as read",
       modifiedCount: result.modifiedCount,
     });
   } catch (error) {
@@ -118,6 +124,7 @@ notificationController.markAllAsRead = async (req, res, next) => {
  * @route DELETE /api/v1/candidate-dashboard/notifications/:id
  * @access Private
  */
+// notificationController deleteNotification operation handler.
 notificationController.deleteNotification = async (req, res, next) => {
   try {
     const userId = req.user.id;
@@ -133,13 +140,13 @@ notificationController.deleteNotification = async (req, res, next) => {
     if (!deletedNotification) {
       return res.status(200).json({
         success: true,
-        message: 'Notification already deleted or not found',
+        message: "Notification already deleted or not found",
       });
     }
 
     return res.status(200).json({
       success: true,
-      message: 'Notification deleted',
+      message: "Notification deleted",
     });
   } catch (error) {
     next(error);
@@ -151,6 +158,7 @@ notificationController.deleteNotification = async (req, res, next) => {
  * @route GET /api/v1/candidate-dashboard/notifications/unread/count
  * @access Private
  */
+// notificationController getUnreadCount operation handler.
 notificationController.getUnreadCount = async (req, res, next) => {
   try {
     const userId = req.user.id;

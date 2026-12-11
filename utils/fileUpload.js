@@ -41,3 +41,4 @@ const companyUpload = createFieldsUploadMiddleware({
 });
 
 export default companyUpload;
+// General Multer storage and file-type validation helpers

@@ -45,19 +45,23 @@ const MONTHLY_FACTOR = {
   YEAR: 1 / 12,
 };
 
+// toPlainText operation.
 const toPlainText = (value) => {
   if (value === null || value === undefined) return '';
   if (typeof value === 'string' || typeof value === 'number') return String(value);
   return '';
 };
 
+// normalizeText operation.
 const normalizeText = (value) => toPlainText(value).toLowerCase().replace(/\s+/g, ' ').trim();
 
+// toFiniteNumber operation.
 const toFiniteNumber = (value) => {
   const number = Number(String(value ?? '').replace(/,/g, '').trim());
   return Number.isFinite(number) ? number : null;
 };
 
+// round2 operation.
 const round2 = (value) => Math.round(value * 100) / 100;
 
 // ---------------------------------------------------------------------------
@@ -77,6 +81,7 @@ const round2 = (value) => Math.round(value * 100) / 100;
  *
  * Returns null when no number can be found and no fresher-family phrase matches.
  */
+// parseExperienceText operation.
 export const parseExperienceText = (value) => {
   const raw = normalizeText(value);
   if (!raw) return null;
@@ -99,6 +104,7 @@ export const parseExperienceText = (value) => {
   if (!numbers || !numbers.length) return null;
 
   const inMonths = /month/.test(raw);
+  // toYears operation.
   const toYears = (token) => {
     const number = toFiniteNumber(token);
     if (number === null) return null;
@@ -120,6 +126,7 @@ export const parseExperienceText = (value) => {
 /**
  * Derives { min, max } for a job document (or plain object).
  */
+// deriveExperienceRange operation.
 export const deriveExperienceRange = (job) => parseExperienceText(job?.experience);
 
 // ---------------------------------------------------------------------------
@@ -139,6 +146,7 @@ export const deriveExperienceRange = (job) => parseExperienceText(job?.experienc
 export const MIN_PLAUSIBLE_MONTHLY_INR = 1000;
 export const MAX_PLAUSIBLE_MONTHLY_INR = 1000000;
 
+// buildMonthlyRange operation.
 const buildMonthlyRange = (lowRaw, highRaw, multiplier, unit) => {
   const factor = MONTHLY_FACTOR[unit];
   if (!factor) return null;
@@ -168,6 +176,7 @@ const buildMonthlyRange = (lowRaw, highRaw, multiplier, unit) => {
  * That field feeds the Google JobPosting baseSalary in the frontend's
  * structuredData.js — it must not be mutated by this phase.
  */
+// structuredSalaryToMonthly operation.
 export const structuredSalaryToMonthly = (salary) => {
   if (!salary || typeof salary !== 'object') return null;
 
@@ -200,6 +209,7 @@ export const structuredSalaryToMonthly = (salary) => {
  * When no pay period can be identified the salary is OMITTED rather than
  * guessed. "Negotiable" (no digits) therefore returns null.
  */
+// parseOfferedSalaryToMonthly operation.
 export const parseOfferedSalaryToMonthly = (value) => {
   const normalized = normalizeText(value);
   if (!normalized) return null;
@@ -255,6 +265,7 @@ export const parseOfferedSalaryToMonthly = (value) => {
  * field records PROVENANCE ('structured' | 'parsed') and is constrained by an
  * enum in models/jobs.model.js. See the note on deriveSalaryNorm.
  */
+// detectSalaryPeriod operation.
 export const detectSalaryPeriod = (value) => {
   const normalized = normalizeText(value);
   if (!normalized) return '';
@@ -273,6 +284,7 @@ export const detectSalaryPeriod = (value) => {
  * Structured sub-document first, free-text second. `source` records which one
  * won so backfill coverage can be audited per provenance.
  */
+// deriveSalaryNorm operation.
 export const deriveSalaryNorm = (job) => {
   const structured = structuredSalaryToMonthly(job?.salary);
   if (structured) return { ...structured, source: 'structured' };

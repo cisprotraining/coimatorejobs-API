@@ -1,15 +1,17 @@
-import mongoose from 'mongoose';
+import mongoose from "mongoose";
 import CompanyProfile from "../models/companyProfile.model.js";
-import Industry from '../models/industry.model.js';
-import dotenv from 'dotenv';
-import connectToDatabase from '../database/mongodb.js';
+import Industry from "../models/industry.model.js";
+import dotenv from "dotenv";
+// Industry taxonomy migration and legacy-data normalization
+import connectToDatabase from "../database/mongodb.js";
 
+// migrateIndustry operation.
 const migrateIndustry = async () => {
-    dotenv.config();
-    await connectToDatabase();
+  dotenv.config();
+  await connectToDatabase();
 
   const companies = await CompanyProfile.find({
-    industry: { $type: "string" }
+    industry: { $type: "string" },
   });
 
   for (const company of companies) {
@@ -24,7 +26,7 @@ const migrateIndustry = async () => {
     }
   }
 
-  console.log('Migration completed');
+  console.log("Migration completed");
   process.exit();
 };
 

@@ -1,3 +1,4 @@
+// Candidate resume and profile document upload configuration
 import { createFieldsUploadMiddleware, createSingleUploadMiddleware } from "./uploadPipeline.js";
 
 const allowedTypes = [

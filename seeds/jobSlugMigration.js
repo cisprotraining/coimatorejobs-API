@@ -29,51 +29,62 @@
 // Determinism: jobs are processed oldest-first, so duplicate suffixes (-2, -3)
 // are assigned by creation order and stay stable across re-runs.
 // ---------------------------------------------------------------------------
-import dotenv from 'dotenv';
-import connectToDatabase from '../database/mongodb.js';
-import JobPost from '../models/jobs.model.js';
-import CompanyProfile from '../models/companyProfile.model.js';
-import { buildJobSlugBase, buildUniqueJobSlug } from '../utils/jobSlug.js';
+import dotenv from "dotenv";
+import connectToDatabase from "../database/mongodb.js";
+import JobPost from "../models/jobs.model.js";
+import CompanyProfile from "../models/companyProfile.model.js";
+import { buildJobSlugBase, buildUniqueJobSlug } from "../utils/jobSlug.js";
 import {
   buildCanonicalJobUrl,
   isPubliclyIndexable,
   submitUrlDeleted,
   submitUrlUpdated,
-} from '../utils/googleIndexing.js';
+} from "../utils/googleIndexing.js";
 
 const args = process.argv.slice(2);
-const APPLY = args.includes('--apply');
-const VERBOSE = args.includes('--verbose');
-const NOTIFY_GOOGLE = args.includes('--notify-google');
+const APPLY = args.includes("--apply");
+const VERBOSE = args.includes("--verbose");
+const NOTIFY_GOOGLE = args.includes("--notify-google");
 
 // Legacy "title-city-<ObjectId>" slugs. The frontend resolves the embedded id
 // and 308-redirects to the canonical URL, so those old URLs keep working.
 const OBJECT_ID_SUFFIX = /(?:^|-)[a-f0-9]{24}$/i;
 
-const line = (char = '-') => console.log(char.repeat(78));
+// line operation.
+const line = (char = "-") => console.log(char.repeat(78));
 
+// migrateJobSlugs operation.
 const migrateJobSlugs = async () => {
   dotenv.config();
   await connectToDatabase();
 
-  line('=');
-  console.log(`Job slug migration — ${APPLY ? 'REAL RUN (writes enabled)' : 'DRY RUN (no writes)'}`);
-  console.log('Target format: {job-title}-jobs-in-{primary-city}-{company-name}');
-  line('=');
+  line("=");
+  console.log(
+    `Job slug migration — ${APPLY ? "REAL RUN (writes enabled)" : "DRY RUN (no writes)"}`,
+  );
+  console.log(
+    "Target format: {job-title}-jobs-in-{primary-city}-{company-name}",
+  );
+  line("=");
 
   // Oldest first so uniqueness suffixes are assigned deterministically.
   const jobs = await JobPost.find({})
-    .select('_id title slug location companyProfile status applicationDeadline createdAt')
+    .select(
+      "_id title slug location companyProfile status applicationDeadline createdAt",
+    )
     .sort({ createdAt: 1 })
     .lean();
 
   const companyNameCache = new Map();
+  // resolveCompanyName operation.
   const resolveCompanyName = async (companyId) => {
     if (!companyId) return null;
     const key = String(companyId);
     if (companyNameCache.has(key)) return companyNameCache.get(key);
 
-    const company = await CompanyProfile.findById(key).select('companyName').lean();
+    const company = await CompanyProfile.findById(key)
+      .select("companyName")
+      .lean();
     const name = company?.companyName || null;
     companyNameCache.set(key, name);
     return name;
@@ -96,7 +107,11 @@ const migrateJobSlugs = async () => {
     });
 
     if (!baseSlug) {
-      skipped.push({ id: String(job._id), title: job.title, reason: 'no usable title' });
+      skipped.push({
+        id: String(job._id),
+        title: job.title,
+        reason: "no usable title",
+      });
       continue;
     }
 
@@ -105,7 +120,10 @@ const migrateJobSlugs = async () => {
     // only the in-memory set matters).
     const isSlugTaken = async (candidate) => {
       if (claimedSlugs.has(candidate)) return true;
-      const holder = await JobPost.exists({ slug: candidate, _id: { $ne: job._id } });
+      const holder = await JobPost.exists({
+        slug: candidate,
+        _id: { $ne: job._id },
+      });
       return Boolean(holder);
     };
 
@@ -113,7 +131,11 @@ const migrateJobSlugs = async () => {
     try {
       newSlug = await buildUniqueJobSlug(baseSlug, isSlugTaken);
     } catch (err) {
-      skipped.push({ id: String(job._id), title: job.title, reason: err.message });
+      skipped.push({
+        id: String(job._id),
+        title: job.title,
+        reason: err.message,
+      });
       continue;
     }
 
@@ -134,21 +156,31 @@ const migrateJobSlugs = async () => {
     });
   }
 
+  // changes operation.
   const changes = planned.filter((entry) => entry.changed);
+  // unchanged operation.
   const unchanged = planned.filter((entry) => !entry.changed);
 
   // ---------------- COLLISION REPORT ----------------
-  const collisions = [...baseSlugOwners.entries()].filter(([, owners]) => owners.length > 1);
+  const collisions = [...baseSlugOwners.entries()].filter(
+    ([, owners]) => owners.length > 1,
+  );
 
   line();
-  console.log(`COLLISION REPORT — ${collisions.length} base slug(s) claimed by more than one job`);
+  console.log(
+    `COLLISION REPORT — ${collisions.length} base slug(s) claimed by more than one job`,
+  );
   line();
   if (collisions.length === 0) {
-    console.log('  none — every job produced a distinct base slug');
+    console.log("  none — every job produced a distinct base slug");
   } else {
     for (const [baseSlug, owners] of collisions) {
       console.log(`  ${baseSlug}  (x${owners.length})`);
-      owners.forEach((owner) => console.log(`      ${owner.assigned}   <- ${owner.id}  "${owner.title}"`));
+      owners.forEach((owner) =>
+        console.log(
+          `      ${owner.assigned}   <- ${owner.id}  "${owner.title}"`,
+        ),
+      );
     }
   }
 
@@ -156,11 +188,13 @@ const migrateJobSlugs = async () => {
   const listed = VERBOSE ? planned : changes;
   if (listed.length > 0) {
     line();
-    console.log(`MAPPING — ${VERBOSE ? 'all jobs' : 'changes only'} (${listed.length})`);
+    console.log(
+      `MAPPING — ${VERBOSE ? "all jobs" : "changes only"} (${listed.length})`,
+    );
     line();
     listed.forEach((entry) => {
-      const marker = entry.changed ? '~' : '=';
-      console.log(`  ${marker} ${entry.oldSlug || '(none)'}`);
+      const marker = entry.changed ? "~" : "=";
+      console.log(`  ${marker} ${entry.oldSlug || "(none)"}`);
       console.log(`      -> ${entry.newSlug}`);
     });
   }
@@ -169,7 +203,9 @@ const migrateJobSlugs = async () => {
     line();
     console.log(`SKIPPED — ${skipped.length}`);
     line();
-    skipped.forEach((entry) => console.log(`  ${entry.id}  "${entry.title}"  (${entry.reason})`));
+    skipped.forEach((entry) =>
+      console.log(`  ${entry.id}  "${entry.title}"  (${entry.reason})`),
+    );
   }
 
   // ---------------- WRITE PHASE ----------------
@@ -186,7 +222,10 @@ const migrateJobSlugs = async () => {
         // updateOne bypasses the model's slug hooks by design: the hooks refuse
         // to reformat an existing slug, and reformatting is exactly the point
         // here. $set writes the slug directly and touches nothing else.
-        await JobPost.updateOne({ _id: entry.id }, { $set: { slug: entry.newSlug } });
+        await JobPost.updateOne(
+          { _id: entry.id },
+          { $set: { slug: entry.newSlug } },
+        );
         written += 1;
         entry.written = true;
       } catch (err) {
@@ -209,10 +248,12 @@ const migrateJobSlugs = async () => {
   const google = { updated: 0, deleted: 0, failed: 0, skipped: 0 };
 
   if (APPLY && NOTIFY_GOOGLE) {
+    // rewritten operation.
     const rewritten = changes.filter((entry) => entry.written);
+    // tally operation.
     const tally = (result, bucket) => {
-      if (result.status === 'success') google[bucket] += 1;
-      else if (result.status === 'failed') google.failed += 1;
+      if (result.status === "success") google[bucket] += 1;
+      else if (result.status === "failed") google.failed += 1;
       else google.skipped += 1;
     };
 
@@ -221,10 +262,20 @@ const migrateJobSlugs = async () => {
     line();
 
     for (const entry of rewritten) {
-      const options = { jobPost: entry.id, source: 'slug-migration' };
+      const options = { jobPost: entry.id, source: "slug-migration" };
 
-      if (entry.oldSlug && entry.status === 'Published' && !OBJECT_ID_SUFFIX.test(entry.oldSlug)) {
-        tally(await submitUrlDeleted(buildCanonicalJobUrl({ slug: entry.oldSlug }), options), 'deleted');
+      if (
+        entry.oldSlug &&
+        entry.status === "Published" &&
+        !OBJECT_ID_SUFFIX.test(entry.oldSlug)
+      ) {
+        tally(
+          await submitUrlDeleted(
+            buildCanonicalJobUrl({ slug: entry.oldSlug }),
+            options,
+          ),
+          "deleted",
+        );
       }
 
       const migratedJob = {
@@ -234,37 +285,46 @@ const migrateJobSlugs = async () => {
         applicationDeadline: entry.applicationDeadline,
       };
       if (isPubliclyIndexable(migratedJob)) {
-        tally(await submitUrlUpdated(buildCanonicalJobUrl(migratedJob), options), 'updated');
+        tally(
+          await submitUrlUpdated(buildCanonicalJobUrl(migratedJob), options),
+          "updated",
+        );
       }
     }
   } else if (NOTIFY_GOOGLE) {
-    console.log('\n--notify-google ignored: dry run (re-run with --apply --notify-google)');
+    console.log(
+      "\n--notify-google ignored: dry run (re-run with --apply --notify-google)",
+    );
   }
 
   // ---------------- SUMMARY REPORT ----------------
-  line('=');
-  console.log('SUMMARY');
-  line('=');
-  console.log(`  mode                : ${APPLY ? 'REAL RUN' : 'DRY RUN'}`);
+  line("=");
+  console.log("SUMMARY");
+  line("=");
+  console.log(`  mode                : ${APPLY ? "REAL RUN" : "DRY RUN"}`);
   console.log(`  jobs inspected      : ${jobs.length}`);
   console.log(`  slugs planned       : ${planned.length}`);
   console.log(`  already canonical   : ${unchanged.length}`);
   console.log(`  needing change      : ${changes.length}`);
-  console.log(`  duplicate suffixes  : ${changes.filter((e) => /-\d+$/.test(e.newSlug)).length}`);
+  console.log(
+    `  duplicate suffixes  : ${changes.filter((e) => /-\d+$/.test(e.newSlug)).length}`,
+  );
   console.log(`  base collisions     : ${collisions.length}`);
   console.log(`  skipped             : ${skipped.length}`);
   if (APPLY) {
     console.log(`  written             : ${written}`);
     console.log(`  write failures      : ${failed}`);
   } else {
-    console.log('  written             : 0 (dry run — re-run with --apply to write)');
+    console.log(
+      "  written             : 0 (dry run — re-run with --apply to write)",
+    );
   }
-  line('=');
+  line("=");
 
   process.exit(failed > 0 ? 1 : 0);
 };
 
 migrateJobSlugs().catch((err) => {
-  console.error('Job slug migration failed:', err);
+  console.error("Job slug migration failed:", err);
   process.exit(1);
 });

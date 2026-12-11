@@ -1,3 +1,4 @@
+// Super-admin account synchronization and role assignment
 import bcrypt from 'bcryptjs';
 import mongoose from 'mongoose';
 import User from '../models/user.model.js';
@@ -5,11 +6,13 @@ import { SUPERADMIN_EMAIL, SUPERADMIN_NAME } from '../config/env.js';
 
 const DEFAULT_SUPERADMIN_PASSWORD = 'admin@123';
 
+// buildNameFromEmail operation.
 const buildNameFromEmail = (email) => {
   const [localPart] = String(email).split('@');
   return localPart || 'superadmin';
 };
 
+// getUserReferencePaths operation.
 const getUserReferencePaths = (model) => {
   const scalarPaths = [];
   const arrayPaths = [];
@@ -33,10 +36,12 @@ const getUserReferencePaths = (model) => {
   return { scalarPaths, arrayPaths };
 };
 
+// migrateSuperadminReferences operation.
 const migrateSuperadminReferences = async ({ sourceIds, targetId }) => {
   if (!sourceIds.length) return;
 
   const allModels = mongoose.models;
+  // sourceObjectIds operation.
   const sourceObjectIds = sourceIds.map((id) => new mongoose.Types.ObjectId(id));
   const targetObjectId = new mongoose.Types.ObjectId(targetId);
 
@@ -83,6 +88,7 @@ const migrateSuperadminReferences = async ({ sourceIds, targetId }) => {
   }
 };
 
+// syncSuperadminFromEnv operation.
 export const syncSuperadminFromEnv = async () => {
   const targetEmail = String(SUPERADMIN_EMAIL || '').trim().toLowerCase();
   const targetName = String(SUPERADMIN_NAME || '').trim() || buildNameFromEmail(targetEmail);
@@ -123,6 +129,7 @@ export const syncSuperadminFromEnv = async () => {
     _id: { $ne: existingTargetUser._id },
   }).select('_id email');
 
+  // sourceIds operation.
   const sourceIds = extraSuperadmins.map((user) => String(user._id));
   if (sourceIds.length) {
     await migrateSuperadminReferences({

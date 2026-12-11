@@ -2,13 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadPublicHome } from '../utils/publicHome.js';
 
+// fixture operation.
 function fixture({ curated = [], selected = [], fallback = [] } = {}) {
   const calls = [];
+  // query operation.
   const query = (value, label) => {
     const q = {};
     for (const method of ['select', 'populate', 'sort', 'limit']) q[method] = (...args) => {
       calls.push([label, method, ...args]); return q;
     };
+    // q lean operation handler.
     q.lean = async () => value;
     return q;
   };
@@ -44,6 +47,7 @@ test('homepage has bounded public cards, aggregate counts and no private fields'
   assert.deepEqual(result.companies.map(c => [c._id, c.openJobCount]), [['c2', 0], ['c1', 4]]);
   assert.ok(result.companies.every(c => !c.panNo && !c.uniqueViewers && !c.phone));
   assert.deepEqual(result.industries, [{ name: 'IT', slug: 'it' }]);
+  // finds operation.
   const finds = calls.filter(c => c[0] === 'jobs' && c[1] === 'find');
   assert.equal(finds.length, 1);
   assert.equal(finds[0][2].status, 'Published');
@@ -57,6 +61,7 @@ test('expired/unavailable curated jobs fall back to latest eligible jobs', async
   const { models, calls } = fixture({ curated: ['expired-job'], fallback: [{ title: 'Live job' }] });
   const result = await loadPublicHome(models);
   assert.equal(result.jobs[0].title, 'Live job');
+  // finds operation.
   const finds = calls.filter(c => c[0] === 'jobs' && c[1] === 'find');
   assert.equal(finds.length, 2);
   assert.deepEqual(finds[0][2]._id, { $in: ['expired-job'] });

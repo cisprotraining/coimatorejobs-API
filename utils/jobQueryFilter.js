@@ -79,6 +79,7 @@ const TRIGGER_SET = new Set(TRIGGER_PARAMS);
  * injection is structurally impossible. The `typeof` guard below is belt and
  * braces in case the parser is ever reconfigured.
  */
+// firstValue operation.
 const firstValue = (value) => {
   const candidate = Array.isArray(value) ? value[0] : value;
   if (candidate === null || candidate === undefined) return '';
@@ -88,10 +89,13 @@ const firstValue = (value) => {
   return '';
 };
 
+// escapeRegex operation.
 export const escapeRegex = (value) =>
   String(value ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+// exactInsensitive operation.
 const exactInsensitive = (value) => new RegExp(`^${escapeRegex(value)}$`, 'i');
+// containsInsensitive operation.
 const containsInsensitive = (value) => new RegExp(escapeRegex(value), 'i');
 
 /**
@@ -107,6 +111,7 @@ const containsInsensitive = (value) => new RegExp(escapeRegex(value), 'i');
  * Without this, slugification round-tripping ("B.Tech" -> "b-tech" -> "b tech")
  * would silently stop matching the very values it came from.
  */
+// looseContains operation.
 const looseContains = (value) => {
   const tokens = String(value ?? '')
     .toLowerCase()
@@ -116,6 +121,7 @@ const looseContains = (value) => {
   return new RegExp(tokens.map(escapeRegex).join('[^a-zA-Z0-9]*'), 'i');
 };
 
+// toSlug operation.
 const toSlug = (value) =>
   firstValue(value)
     .toLowerCase()
@@ -123,8 +129,10 @@ const toSlug = (value) =>
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
 
+// deSlug operation.
 const deSlug = (slug) => String(slug ?? '').split('-').filter(Boolean).join(' ');
 
+// toList operation.
 const toList = (value, { slugify = true } = {}) => {
   const raw = firstValue(value);
   if (!raw) return [];
@@ -138,6 +146,7 @@ const toList = (value, { slugify = true } = {}) => {
   ].slice(0, MAX_LIST_VALUES);
 };
 
+// toPositiveInt operation.
 const toPositiveInt = (value) => {
   const raw = firstValue(value);
   if (!/^\d+$/.test(raw)) return null;
@@ -227,6 +236,7 @@ const POSTED_HOURS_MAP = {
  * Accepts the new numeric form ("2-5", "5+", "3") and every legacy bucket token
  * the current frontend already emits ("fresher", "1-3-years", "10-plus-years").
  */
+// parseExperienceQuery operation.
 export const parseExperienceQuery = (value) => {
   const raw = firstValue(value).toLowerCase();
   if (!raw) return null;
@@ -243,7 +253,6 @@ export const parseExperienceQuery = (value) => {
 
   // Generic open-ended slug form: "5-plus", "5-plus-years", "8-above".
   // The token map covers only the specific legacy "10-plus-year(s)" strings,
-  // so this handles every other N.
   const openEndedToken = token.match(/^(\d+)-(?:plus|above|onwards)(?:-years?)?$/);
   if (openEndedToken) return { min: Number(openEndedToken[1]), max: 99 };
 
@@ -264,6 +273,7 @@ export const parseExperienceQuery = (value) => {
 };
 
 /** "30k" -> 30000, "30000" -> 30000, "" -> null. Plain INR per month. */
+// parseSalaryToken operation.
 const parseSalaryToken = (token) => {
   const raw = String(token ?? '').trim().toLowerCase();
   if (!raw) return null;
@@ -279,6 +289,7 @@ const parseSalaryToken = (token) => {
  * open-ended. A bare single value is read as "at least this much".
  * salaryMin / salaryMax are accepted as overrides (legacy alias).
  */
+// parseSalaryQuery operation.
 export const parseSalaryQuery = (query = {}) => {
   const raw = firstValue(query.salary).toLowerCase();
   let min = null;
@@ -324,6 +335,7 @@ export const parsePostedQuery = (value, now = Date.now()) => {
  * False -> no canonical query-engine parameter is present. The public jobs
  * controller still applies its safe paginated default query in this case.
  */
+// hasQueryTrigger operation.
 export const hasQueryTrigger = (query = {}) => {
   if (!query || typeof query !== 'object') return false;
   return Object.keys(query).some((key) => TRIGGER_SET.has(key));
@@ -340,6 +352,7 @@ export const hasQueryTrigger = (query = {}) => {
  * A crawler, a stale bookmark or a hand-edited URL must not produce an error
  * page: page=0 -> 1, limit=9999 -> 50, sort=banana -> latest.
  */
+// parseJobQuery operation.
 export const parseJobQuery = (query = {}) => {
   const q = (firstValue(query.q) || firstValue(query.keyword)).slice(0, MAX_Q_LENGTH);
 
@@ -521,12 +534,14 @@ export const buildJobFilter = (parsed = {}, resolved = {}, { now = new Date() } 
  * paginated set. The compound indexes in models/jobs.model.js carry a matching
  * trailing _id key so this stays index-supported.
  */
+// buildSortSpec operation.
 export const buildSortSpec = (sort = DEFAULT_SORT) => {
   if (sort === 'oldest') return { createdAt: 1, _id: 1 };
   // 'relevance' aliases to 'latest' in this phase.
   return { createdAt: -1, _id: -1 };
 };
 
+// buildPagination operation.
 export const buildPagination = (parsed = {}, total = 0) => {
   const limit = parsed.limit || DEFAULT_LIMIT;
   const page = parsed.page || 1;
@@ -547,6 +562,7 @@ export const buildPagination = (parsed = {}, total = 0) => {
  * "Industry: Information Technology" from server truth instead of re-deriving
  * it, and makes an unresolvable value visible instead of silent.
  */
+// buildAppliedFilters operation.
 export const buildAppliedFilters = (parsed = {}, resolved = {}) => {
   const applied = {};
 

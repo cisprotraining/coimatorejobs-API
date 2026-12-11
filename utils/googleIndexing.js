@@ -39,6 +39,7 @@ const DEFAULT_SITE_ORIGIN = 'https://coimbatorejobs.in';
 // string, or fragment.
 const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
+// truthy operation.
 const truthy = (value) => ['true', '1', 'yes', 'on'].includes(String(value ?? '').trim().toLowerCase());
 
 /**
@@ -49,12 +50,14 @@ const truthy = (value) => ['true', '1', 'yes', 'on'].includes(String(value ?? ''
  * contract. Missing GOOGLE_INDEXING_ENABLED defaults to false so a partial
  * rollout never starts talking to Google by accident.
  */
+// readIndexingConfig operation.
 export const readIndexingConfig = () => {
   const clientEmail = (process.env.GOOGLE_INDEXING_CLIENT_EMAIL || '').trim();
   const rawPrivateKey = process.env.GOOGLE_INDEXING_PRIVATE_KEY || '';
   const privateKey = rawPrivateKey.replace(/\\n/g, '\n').trim();
   const projectId = (process.env.GOOGLE_INDEXING_PROJECT_ID || '').trim();
 
+  // siteOrigin operation.
   const siteOrigin = (() => {
     const raw = (process.env.GOOGLE_INDEXING_SITE_URL || process.env.FRONTEND_URL || DEFAULT_SITE_ORIGIN).trim();
     try {
@@ -136,6 +139,7 @@ export const validateJobUrl = (rawUrl, config = readIndexingConfig()) => {
   return { valid: true, reason: '' };
 };
 
+// isValidJobUrl operation.
 export const isValidJobUrl = (rawUrl, config) => validateJobUrl(rawUrl, config).valid;
 
 /**
@@ -165,6 +169,7 @@ export const isPubliclyIndexable = (job, now = new Date()) => {
   return deadline.getTime() >= now.getTime();
 };
 
+// truncate operation.
 const truncate = (value) => {
   const text = typeof value === 'string' ? value : JSON.stringify(value ?? '');
   if (!text) return '';
@@ -172,8 +177,10 @@ const truncate = (value) => {
 };
 
 /** 401/403/400 are configuration faults — retrying cannot fix them. */
+// isRetryableStatus operation.
 const isRetryableStatus = (status) => status === 429 || (status >= 500 && status <= 599);
 
+// defaultSleep operation.
 const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // Mongo-backed audit trail. Every write is best-effort: a logging failure must
@@ -253,6 +260,7 @@ export const createIndexingService = ({
    * Submits one notification. Never throws: returns a result object describing
    * what happened so callers can log it and move on.
    */
+  // submitNotification operation.
   const submitNotification = async (rawUrl, type, { jobPost = null, source = 'unknown' } = {}) => {
     const config = readIndexingConfig();
 
@@ -378,10 +386,13 @@ export const createIndexingService = ({
     return lastResult;
   };
 
+  // submitUrlUpdated operation.
   const submitUrlUpdated = (url, options) => submitNotification(url, URL_UPDATED, options);
+  // submitUrlDeleted operation.
   const submitUrlDeleted = (url, options) => submitNotification(url, URL_DELETED, options);
 
   /** Read-only metadata lookup, used by diagnostics. Never throws. */
+  // fetchNotificationMetadata operation.
   const fetchNotificationMetadata = async (rawUrl) => {
     const config = readIndexingConfig();
     const validation = validateJobUrl(rawUrl, config);
@@ -412,8 +423,11 @@ export const createIndexingService = ({
 // Process-wide singleton used by the controllers.
 const indexingService = createIndexingService();
 
+// submitUrlUpdated operation.
 export const submitUrlUpdated = (url, options) => indexingService.submitUrlUpdated(url, options);
+// submitUrlDeleted operation.
 export const submitUrlDeleted = (url, options) => indexingService.submitUrlDeleted(url, options);
+// fetchNotificationMetadata operation.
 export const fetchNotificationMetadata = (url) => indexingService.fetchNotificationMetadata(url);
 
 /**
@@ -424,6 +438,7 @@ export const fetchNotificationMetadata = (url) => indexingService.fetchNotificat
  * unavailable Google never delays a job create/update/delete response. Any
  * rejection is caught and logged; it can never surface to the API caller.
  */
+// notifyJobIndexing operation.
 export const notifyJobIndexing = (job, type, source = 'unknown') => {
   try {
     const url = buildCanonicalJobUrl(job);
@@ -440,10 +455,12 @@ export const notifyJobIndexing = (job, type, source = 'unknown') => {
 };
 
 /** Convenience wrappers used by the job controller. */
+// notifyJobPublished operation.
 export const notifyJobPublished = (job, source) => {
   if (isPubliclyIndexable(job)) notifyJobIndexing(job, URL_UPDATED, source);
 };
 
+// notifyJobRemoved operation.
 export const notifyJobRemoved = (job, source) => {
   if (String(job?.slug ?? '').trim()) notifyJobIndexing(job, URL_DELETED, source);
 };
@@ -459,6 +476,7 @@ export const notifyJobRemoved = (job, source) => {
 // proves the page came back after any earlier withdrawal.
 // ---------------------------------------------------------------------------
 
+// toTime operation.
 const toTime = (value) => {
   if (!value) return null;
   const time = new Date(value).getTime();
@@ -471,6 +489,7 @@ const toTime = (value) => {
  * job that expires, is reopened, and expires AGAIN receive a second URL_DELETED,
  * while a job that simply stays expired receives exactly one.
  */
+// isWithdrawalCurrent operation.
 export const isWithdrawalCurrent = (updatedLog, deletedLog) => {
   const withdrawnAt = toTime(deletedLog?.lastSuccessAt);
   if (withdrawnAt === null) return false;
@@ -490,6 +509,7 @@ export const isWithdrawalCurrent = (updatedLog, deletedLog) => {
  *                                     hold it even though the sweep has not run
  *   Draft / Closed                 -> only if Google was ever told it was live
  */
+// shouldWithdrawJob operation.
 export const shouldWithdrawJob = ({ job, wasPubliclyIndexable = false, updatedLog = null, deletedLog = null } = {}) => {
   if (!String(job?.slug ?? '').trim()) return false;
   if (wasPubliclyIndexable) return true;
@@ -502,6 +522,7 @@ export const shouldWithdrawJob = ({ job, wasPubliclyIndexable = false, updatedLo
  * Loads the URL_UPDATED / URL_DELETED audit rows for a set of URLs in one query.
  * Returns Map<url, { updatedLog, deletedLog }>; URLs with no rows are absent.
  */
+// findIndexingLogs operation.
 export const findIndexingLogs = async (urls = []) => {
   const unique = [...new Set(urls.filter(Boolean))];
   const byUrl = new Map();
@@ -531,6 +552,7 @@ export const findIndexingLogs = async (urls = []) => {
  * @param {Object}  [options]
  * @param {boolean} [options.wasPubliclyIndexable] isPubliclyIndexable(job), captured before the change.
  */
+// notifyJobWithdrawal operation.
 export const notifyJobWithdrawal = (job, source = 'unknown', { wasPubliclyIndexable = false } = {}) => {
   try {
     const url = buildCanonicalJobUrl(job);

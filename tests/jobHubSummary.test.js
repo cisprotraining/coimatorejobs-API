@@ -8,6 +8,7 @@ const NOW = new Date('2026-09-21T10:00:00Z');
 const FUTURE = new Date('2026-10-30T00:00:00Z');
 const PAST = new Date('2026-09-01T00:00:00Z');
 
+// job operation.
 const job = (overrides = {}) => ({
   status: 'Published',
   applicationDeadline: FUTURE,
@@ -17,6 +18,7 @@ const job = (overrides = {}) => ({
   ...overrides,
 });
 
+// fixture operation.
 const fixture = () => [
   job(),
   job({ role: { name: 'Manual Tester' } }),
@@ -47,6 +49,7 @@ test('buildHubSummary: count and taxonomy come only from live Coimbatore jobs', 
   assert.equal(summary.total, 4);
   assert.equal(summary.liveOnly, true);
 
+  // categories operation.
   const categories = summary.categories.map((item) => item.name);
   assert.deepEqual(categories, ['IT / Software', 'Finance', 'Retail']);
   for (const excluded of ['Expired Industry', 'Closed Industry', 'Draft Industry', 'Chennai Only Industry']) {
@@ -69,13 +72,17 @@ test('buildHubSummary: returns no job listings', () => {
 
 test('buildHubSummary: empty input and link limit', () => {
   assert.deepEqual(buildHubSummary([], { now: NOW }).categories, []);
+  // many operation.
   const many = Array.from({ length: 40 }, (_, i) => job({ industry: { name: `Industry ${i}` } }));
   assert.equal(buildHubSummary(many, { now: NOW, limit: 5 }).categories.length, 5);
 });
 
+// mockRes operation.
 const mockRes = () => {
   const res = { statusCode: 0, body: null };
+  // res status operation handler.
   res.status = (code) => { res.statusCode = code; return res; };
+  // res json operation handler.
   res.json = (body) => { res.body = body; return res; };
   return res;
 };

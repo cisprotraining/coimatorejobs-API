@@ -42,12 +42,14 @@ const COMPANY_CACHE_TTL_MS = 60 * 1000;
 // Prevents a one-letter query from turning into a several-thousand-id $in.
 const TEXT_MATCH_LIMIT = 50;
 
+// toText operation.
 const toText = (value) => {
   if (value === null || value === undefined) return '';
   if (typeof value === 'string' || typeof value === 'number') return String(value).trim();
   return '';
 };
 
+// escapeRegex operation.
 export const escapeRegex = (value) => toText(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
@@ -55,6 +57,7 @@ export const escapeRegex = (value) => toText(value).replace(/[.*+?^${}()|[\]\\]/
  * (master.controller.js slugifyValue), plus "&" -> "and" so that an industry
  * such as "Banking & Finance" resolves from "banking-and-finance".
  */
+// slugifyTaxonomyValue operation.
 export const slugifyTaxonomyValue = (value) =>
   toText(value)
     .toLowerCase()
@@ -63,14 +66,20 @@ export const slugifyTaxonomyValue = (value) =>
     .replace(/^-+|-+$/g, '');
 
 /** "information-technology" -> "information technology" */
+// deSlug operation.
 const deSlug = (slug) => toText(slug).split('-').filter(Boolean).join(' ');
 
+// exactInsensitive operation.
 const exactInsensitive = (value) => new RegExp(`^${escapeRegex(value)}$`, 'i');
+// containsInsensitive operation.
 const containsInsensitive = (value) => new RegExp(escapeRegex(value), 'i');
 
+// emptyMatch operation.
 const emptyMatch = () => ({ ids: [], items: [], requested: '', matched: false });
 
+// mergeDocs operation.
 const mergeDocs = (docs, extra) => {
+  // seen operation.
   const seen = new Set(docs.map((doc) => String(doc._id)));
   return [...docs, ...extra.filter((doc) => !seen.has(String(doc._id)))];
 };
@@ -80,11 +89,14 @@ const mergeDocs = (docs, extra) => {
  * requested value or of any matched record (utils/taxonomyCanonical.js), else
  * just the matched records' own names.
  */
+// expansionNames operation.
 const expansionNames = (slug, docs, groupNames) => {
+  // group operation.
   const group = [slug, ...docs.map((doc) => doc.name)].map(groupNames).find(Boolean);
   return group || [...new Set(docs.map((doc) => doc.name).filter(Boolean))];
 };
 
+// buildMatch operation.
 const buildMatch = (requested, docs) => ({
   ids: docs.map((doc) => doc._id),
   items: docs.map((doc) => ({
@@ -163,7 +175,9 @@ const resolveSkills = async (values) => {
 
   let docs = await Skill.find({ slug: { $in: slugs } }).select('_id name slug').lean();
 
+  // foundSlugs operation.
   const foundSlugs = new Set(docs.map((doc) => doc.slug));
+  // unresolved operation.
   const unresolved = slugs.filter((slug) => !foundSlugs.has(slug));
 
   if (unresolved.length) {
@@ -173,6 +187,7 @@ const resolveSkills = async (values) => {
       .select('_id name slug')
       .lean();
 
+    // seen operation.
     const seen = new Set(docs.map((doc) => String(doc._id)));
     byName.forEach((doc) => {
       if (!seen.has(String(doc._id))) docs.push(doc);
@@ -206,6 +221,7 @@ const resolveLocation = async (value) => {
 // ---------------------------------------------------------------------------
 let companyIndexCache = { builtAt: 0, bySlug: new Map(), all: [] };
 
+// getCompanyIndex operation.
 const getCompanyIndex = async () => {
   const now = Date.now();
   if (companyIndexCache.builtAt && now - companyIndexCache.builtAt < COMPANY_CACHE_TTL_MS) {
@@ -228,6 +244,7 @@ const getCompanyIndex = async () => {
   return companyIndexCache;
 };
 
+// resolveCompany operation.
 const resolveCompany = async (value) => {
   const slug = slugifyTaxonomyValue(value);
   if (!slug) return emptyMatch();
@@ -238,6 +255,7 @@ const resolveCompany = async (value) => {
 };
 
 /** Test/ops hook: drop the company cache so a rename is visible immediately. */
+// resetCompanyIndexCache operation.
 export const resetCompanyIndexCache = () => {
   companyIndexCache = { builtAt: 0, bySlug: new Map(), all: [] };
 };
@@ -279,6 +297,7 @@ const resolveTextTargets = async (q) => {
  * @param {object} parsed  output of parseJobQuery() (utils/jobQueryFilter.js)
  * @returns {Promise<object>} resolved descriptor consumed by buildJobFilter()
  */
+// resolveJobQueryTaxonomy operation.
 export const resolveJobQueryTaxonomy = async (parsed = {}) => {
   const [industry, role, company, location, skills, textTargets] = await Promise.all([
     parsed.industry ? resolveIndustry(parsed.industry) : emptyMatch(),

@@ -10,14 +10,17 @@ test('public company details return only approved whitelisted profiles and prope
   const originalCount = JobPost.countDocuments;
   let found = true;
   const id = '111111111111111111111111';
+  // CompanyProfile findOne operation handler.
   CompanyProfile.findOne = (filter) => {
     assert.deepEqual(filter, { _id: id, status: 'approved' });
+    // query operation.
     const query = { select: () => query, populate: () => query, lean: async () => found ? {
       _id: id, companyName: 'Public Company', companyGSTIN: 'secret', panNo: 'secret', employer: 'secret',
       createdBy: 'secret', phone: 'secret', email: 'secret', dailyViews: ['secret'], profileViews: 5,
     } : null };
     return query;
   };
+  // JobPost countDocuments operation handler.
   JobPost.countDocuments = async () => 2;
   const app = express();
   app.use('/api/v1/public', publicRouter);

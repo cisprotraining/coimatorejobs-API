@@ -1,7 +1,10 @@
+// Shared email-address validation and normalization helpers
 import isEmail from "validator/lib/isEmail.js";
 
+// normalizeEmail operation.
 export const normalizeEmail = (value = "") => String(value).trim().toLowerCase();
 
+// isValidEmailAddress operation.
 export const isValidEmailAddress = (value = "") => {
   const email = normalizeEmail(value);
   if (!email) return false;

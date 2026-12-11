@@ -1,3 +1,4 @@
+// Employer plan entitlement checks and usage limit enforcement
 import mongoose from 'mongoose';
 import User from '../models/user.model.js';
 import PaymentPlan from '../models/paymentPlan.model.js';
@@ -9,6 +10,7 @@ import EmployerResumeDownloadLog from '../models/employerResumeDownloadLog.model
 const PLAN_REQUIRED_MESSAGE =
   'Your employer account needs an active payment plan to use this feature.';
 
+// getIstDateKey operation.
 const getIstDateKey = () =>
   new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Kolkata',
@@ -17,6 +19,7 @@ const getIstDateKey = () =>
     day: '2-digit',
   }).format(new Date());
 
+// getIstMonthKey operation.
 const getIstMonthKey = () =>
   new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Kolkata',
@@ -24,6 +27,7 @@ const getIstMonthKey = () =>
     month: '2-digit',
   }).format(new Date());
 
+// getIstMonthLabel operation.
 const getIstMonthLabel = () =>
   new Intl.DateTimeFormat('en-IN', {
     timeZone: 'Asia/Kolkata',
@@ -31,6 +35,7 @@ const getIstMonthLabel = () =>
     year: 'numeric',
   }).format(new Date());
 
+// getCycleDateFilter operation.
 const getCycleDateFilter = (cycle = 'Monthly') => {
   if (cycle === 'Total') return {};
 
@@ -47,6 +52,7 @@ const getCycleDateFilter = (cycle = 'Monthly') => {
   return { createdAt: { $gte: start } };
 };
 
+// findActiveFreePlan operation.
 const findActiveFreePlan = () =>
   PaymentPlan.findOne({
     status: 'Active',
@@ -56,6 +62,7 @@ const findActiveFreePlan = () =>
     ],
   }).sort({ createdAt: -1 });
 
+// resolveEmployerPlan operation.
 export const resolveEmployerPlan = async (employerId) => {
   const user = await User.findById(employerId).select('activePaymentPlan paymentPlanAssignedAt role');
   if (!user || user.role !== 'employer') return null;
@@ -80,6 +87,7 @@ export const resolveEmployerPlan = async (employerId) => {
   return plan;
 };
 
+// getFeatureLimit operation.
 export const getFeatureLimit = (plan, featureKey, legacyKey = null) => {
   const feature = plan?.[featureKey] || {};
   const legacyValue = legacyKey ? Number(plan?.[legacyKey] || 0) : 0;
@@ -109,6 +117,7 @@ export const getFeatureLimit = (plan, featureKey, legacyKey = null) => {
   };
 };
 
+// getEmployerResumeDownloadUsage operation.
 export const getEmployerResumeDownloadUsage = async (employerId, cycle = 'Monthly') => {
   const employerObjectId = mongoose.Types.ObjectId.isValid(employerId)
     ? new mongoose.Types.ObjectId(employerId)
@@ -144,6 +153,7 @@ export const getEmployerResumeDownloadUsage = async (employerId, cycle = 'Monthl
   };
 };
 
+// buildEmployerResumeDownloadQuota operation.
 export const buildEmployerResumeDownloadQuota = async (employerId, feature = null) => {
   let resolvedFeature = feature;
 
@@ -177,6 +187,7 @@ export const buildEmployerResumeDownloadQuota = async (employerId, feature = nul
   };
 };
 
+// block operation.
 const block = (res, message, status = 403, extra = {}) =>
   res.status(status).json({
     success: false,
@@ -207,6 +218,7 @@ export const requireEmployerPlanFeature = async ({
   return { allowed: true, plan };
 };
 
+// requireEmployerJobPostLimit operation.
 export const requireEmployerJobPostLimit = async (req, res, employerId = null) => {
   if (req.user?.role !== 'employer') return true;
 
@@ -246,6 +258,7 @@ export const requireEmployerJobPostLimit = async (req, res, employerId = null) =
   return true;
 };
 
+// requireEmployerResumeAlertLimit operation.
 export const requireEmployerResumeAlertLimit = async (req, res) => {
   if (req.user?.role !== 'employer') return true;
 
@@ -285,6 +298,7 @@ export const requireEmployerResumeAlertLimit = async (req, res) => {
   return true;
 };
 
+// requireEmployerResumeDownloadLimit operation.
 export const requireEmployerResumeDownloadLimit = async (req, res) => {
   if (req.user?.role !== 'employer') return { allowed: true, plan: null, feature: null };
 

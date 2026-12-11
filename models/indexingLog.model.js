@@ -1,4 +1,4 @@
-import mongoose from 'mongoose';
+import mongoose from "mongoose";
 
 // ---------------------------------------------------------------------------
 // Audit trail for Google Indexing API notifications.
@@ -13,8 +13,14 @@ import mongoose from 'mongoose';
 // the HTTP status and the error/response body, which contain no secrets.
 // ---------------------------------------------------------------------------
 
-export const INDEXING_TYPES = ['URL_UPDATED', 'URL_DELETED'];
-export const INDEXING_STATUSES = ['pending', 'success', 'failed', 'skipped', 'dry-run'];
+export const INDEXING_TYPES = ["URL_UPDATED", "URL_DELETED"];
+export const INDEXING_STATUSES = [
+  "pending",
+  "success",
+  "failed",
+  "skipped",
+  "dry-run",
+];
 
 const indexingLogSchema = new mongoose.Schema(
   {
@@ -33,7 +39,7 @@ const indexingLogSchema = new mongoose.Schema(
     status: {
       type: String,
       enum: INDEXING_STATUSES,
-      default: 'pending',
+      default: "pending",
       index: true,
     },
     httpStatus: {
@@ -43,11 +49,11 @@ const indexingLogSchema = new mongoose.Schema(
     // Google's response or error body, truncated before it reaches the schema.
     googleResponse: {
       type: String,
-      default: '',
+      default: "",
     },
     errorMessage: {
       type: String,
-      default: '',
+      default: "",
     },
     attempts: {
       type: Number,
@@ -65,7 +71,7 @@ const indexingLogSchema = new mongoose.Schema(
     // sweep and manual re-index can both write rows without a lookup.
     jobPost: {
       type: mongoose.Schema.Types.ObjectId,
-      ref: 'JobPost',
+      ref: "JobPost",
       default: null,
     },
     // What caused the submission: 'create' | 'update' | 'delete' | 'expiry' |
@@ -73,10 +79,10 @@ const indexingLogSchema = new mongoose.Schema(
     // 'bulk-upload' | 'approval'
     source: {
       type: String,
-      default: 'unknown',
+      default: "unknown",
     },
   },
-  { timestamps: true }
+  { timestamps: true },
 );
 
 // The upsert key. Unique so concurrent job saves cannot race two rows into
@@ -87,6 +93,6 @@ indexingLogSchema.index({ url: 1, type: 1 }, { unique: true });
 indexingLogSchema.index({ lastAttemptAt: -1 });
 indexingLogSchema.index({ jobPost: 1, type: 1 });
 
-const IndexingLog = mongoose.model('IndexingLog', indexingLogSchema);
+const IndexingLog = mongoose.model("IndexingLog", indexingLogSchema);
 
 export default IndexingLog;

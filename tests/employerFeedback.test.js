@@ -6,12 +6,15 @@ const owner = '600000000000000000000001';
 const companyId = '600000000000000000000002';
 const otherCompany = '600000000000000000000003';
 const input = { companyProfile: companyId, rating: 5, message: 'The job posting and candidate search tools are easy to use.', publishConsent: true };
+// chain operation.
 const chain = value => ({ select() { return this; }, sort() { return this; }, skip() { return this; }, limit() { return this; }, lean: async () => value });
 
 test('admin listing fixes page size at 20, keeps filters combined and allowlists stable sorting', async () => {
+  // rows operation.
   const rows = Array.from({ length: 45 }, (_, i) => ({ _id: i }));
   let captured;
   const Feedback = {
+    // find operation.
     find(filter) {
       captured = { filter };
       return { select() { return this; }, sort(sort) { captured.sort = sort; return this; },
@@ -21,6 +24,7 @@ test('admin listing fixes page size at 20, keeps filters combined and allowlists
     async countDocuments(filter) { assert.deepEqual(filter, captured.filter); return rows.length; },
   };
   const controller = createFeedbackController({ Feedback });
+  // list operation.
   async function list(query) {
     const res = { set() {}, json(body) { this.body = body; } };
     await controller.list({ query }, res, error => { throw error; });
@@ -47,6 +51,7 @@ test('admin listing fixes page size at 20, keeps filters combined and allowlists
   assert.deepEqual(captured.sort, { createdAt: -1, _id: -1 });
 });
 
+// fixture operation.
 function fixture({ company = true, existing = null } = {}) {
   let row = existing;
   let publicPipeline;
@@ -76,6 +81,7 @@ function fixture({ company = true, existing = null } = {}) {
     },
   };
   const handlers = createFeedbackController({ Feedback, Company, Users: { collection: { name: 'users' } } });
+  // call operation.
   async function call(name, options = {}) {
     const req = { user: { id: owner, employerOwnerId: owner, name: 'Example Recruiter' }, body: {}, params: { id: row?._id }, query: {}, ...options };
     const res = { statusCode: 200, headers: {}, set(k, v) { this.headers[k] = v; return this; }, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } };

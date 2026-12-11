@@ -10,29 +10,38 @@
 // it. The result is cached in-process for a short TTL, since the hub renders
 // on every request and taxonomy counts change on the scale of minutes.
 // ---------------------------------------------------------------------------
-import JobPost from '../models/jobs.model.js';
-import { publicJobApprovalFilter } from '../utils/publicJobApproval.js';
+import JobPost from "../models/jobs.model.js";
+import { publicJobApprovalFilter } from "../utils/publicJobApproval.js";
 import {
   DEFAULT_HUB_CITY,
   DEFAULT_LINK_LIMIT,
   buildHubSummary,
   compactText,
-} from '../utils/jobHubSummary.js';
+} from "../utils/jobHubSummary.js";
 
 const CACHE_TTL_MS = 60 * 1000;
 const MAX_CACHE_ENTRIES = 20;
 const MAX_CITY_LENGTH = 60;
 
 /** Default loader: every live job, only the fields the summary needs. */
+// loadLiveJobs operation.
 const loadLiveJobs = (now) =>
-  JobPost.find(publicJobApprovalFilter({ status: 'Published', applicationDeadline: { $gte: now } }))
-    .select('_id status applicationDeadline location industry role')
-    .populate('industry', 'name')
-    .populate('role', 'name')
+  JobPost.find(
+    publicJobApprovalFilter({
+      status: "Published",
+      applicationDeadline: { $gte: now },
+    }),
+  )
+    .select("_id status applicationDeadline location industry role")
+    .populate("industry", "name")
+    .populate("role", "name")
     .lean();
 
+// normalizeCity operation.
 const normalizeCity = (value) => {
-  const raw = String(Array.isArray(value) ? value[0] : value ?? '').trim().slice(0, MAX_CITY_LENGTH);
+  const raw = String(Array.isArray(value) ? value[0] : (value ?? ""))
+    .trim()
+    .slice(0, MAX_CITY_LENGTH);
   return raw || DEFAULT_HUB_CITY;
 };
 
@@ -44,6 +53,7 @@ export const createJobHubController = ({
 } = {}) => {
   const cache = new Map();
 
+  // getHubSummary operation.
   const getHubSummary = async (req, res, next) => {
     try {
       const city = normalizeCity(req.query?.city);
@@ -59,9 +69,13 @@ export const createJobHubController = ({
       const jobs = await loadJobs(now);
       // Stable display capitalisation ("coimbatore" -> "Coimbatore").
       const displayCity = city.charAt(0).toUpperCase() + city.slice(1);
-      const body = { success: true, ...buildHubSummary(jobs, { now, city: displayCity, limit }) };
+      const body = {
+        success: true,
+        ...buildHubSummary(jobs, { now, city: displayCity, limit }),
+      };
 
-      if (cache.size >= MAX_CACHE_ENTRIES) cache.delete(cache.keys().next().value);
+      if (cache.size >= MAX_CACHE_ENTRIES)
+        cache.delete(cache.keys().next().value);
       cache.set(key, { at: now.getTime(), body });
 
       return res.status(200).json(body);

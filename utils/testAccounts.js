@@ -1,3 +1,4 @@
+// Test-account detection and environment guard helpers
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import User from '../models/user.model.js';
@@ -57,16 +58,20 @@ const ACCOUNT_DEFINITIONS = [
   },
 ];
 
+// normalizeEmail operation.
 const normalizeEmail = (value = '') => String(value || '').trim().toLowerCase();
 
+// parseCsv operation.
 const parseCsv = (value = '') =>
   String(value || '')
     .split(',')
     .map((item) => item.trim())
     .filter(Boolean);
 
+// buildEmployerId operation.
 const buildEmployerId = () => `EMP-${crypto.randomInt(10000000, 100000000)}`;
 
+// generateUniqueEmployerId operation.
 const generateUniqueEmployerId = async () => {
   let employerId = buildEmployerId();
   while (await User.exists({ employerId })) {
@@ -75,6 +80,7 @@ const generateUniqueEmployerId = async () => {
   return employerId;
 };
 
+// getConfiguredTestAccounts operation.
 export const getConfiguredTestAccounts = () =>
   ACCOUNT_DEFINITIONS.map((definition) => ({
     ...definition,
@@ -83,17 +89,20 @@ export const getConfiguredTestAccounts = () =>
     password: String(process.env[definition.passwordEnv] || '').trim(),
   })).filter((account) => account.email && account.password);
 
+// getConfiguredTestAccountByEmail operation.
 export const getConfiguredTestAccountByEmail = (email) => {
   const normalizedEmail = normalizeEmail(email);
   return getConfiguredTestAccounts().find((account) => account.email === normalizedEmail) || null;
 };
 
+// isConfiguredTestAccount operation.
 export const isConfiguredTestAccount = (user) => {
   if (!user?.email) return false;
   const account = getConfiguredTestAccountByEmail(user.email);
   return Boolean(account && account.role === user.role);
 };
 
+// applyAccountFields operation.
 const applyAccountFields = async (user, account) => {
   user.name = account.name;
   user.email = account.email;
@@ -138,6 +147,7 @@ const applyAccountFields = async (user, account) => {
   }
 };
 
+// syncPlayStoreTestAccounts operation.
 export const syncPlayStoreTestAccounts = async () => {
   const accounts = getConfiguredTestAccounts();
   if (!accounts.length) {

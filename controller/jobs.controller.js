@@ -1,99 +1,133 @@
+// Job posting, search, approval, application, and lifecycle operations
 import mongoose from "mongoose";
-import ExcelJS from 'exceljs';
-import { Readable } from 'stream';
-import JobPost from '../models/jobs.model.js';
-import CompanyProfile from '../models/companyProfile.model.js';
-import User from '../models/user.model.js';
-import Application from '../models/jobApply.model.js';
-import Role from '../models/role.model.js';
-import Location from '../models/location.model.js';
-import Skill from '../models/skill.model.js';
-import Industry from '../models/industry.model.js';
-import FunctionalArea from '../models/functionalArea.model.js';
-import EmployerResumeDownloadLog from '../models/employerResumeDownloadLog.model.js';
-import { sendSuperadminAlertEmail, sendEmployerJobPostedEmail } from '../utils/mailer.js';
-import { SUPERADMIN_EMAIL } from '../config/env.js';
-import { createNotification, notificationPresets } from '../utils/notificationHelper.js';
-import { sendPushToUsers } from '../utils/fcm.js';
-import { ForbiddenError, BadRequestError, NotFoundError } from "../utils/errors.js";
-import { isValidEmailAddress, normalizeEmail } from "../utils/emailValidation.js";
-import { COLLAR_CATEGORIES } from '../models/jobs.model.js';
-import { buildPublicJobPath, buildPublicJobUrl } from '../utils/jobSlug.js';
+import ExcelJS from "exceljs";
+import { Readable } from "stream";
+import JobPost from "../models/jobs.model.js";
+import CompanyProfile from "../models/companyProfile.model.js";
+import User from "../models/user.model.js";
+import Application from "../models/jobApply.model.js";
+import Role from "../models/role.model.js";
+import Location from "../models/location.model.js";
+import Skill from "../models/skill.model.js";
+import Industry from "../models/industry.model.js";
+import FunctionalArea from "../models/functionalArea.model.js";
+import EmployerResumeDownloadLog from "../models/employerResumeDownloadLog.model.js";
+import {
+  sendSuperadminAlertEmail,
+  sendEmployerJobPostedEmail,
+} from "../utils/mailer.js";
+import { SUPERADMIN_EMAIL } from "../config/env.js";
+import {
+  createNotification,
+  notificationPresets,
+} from "../utils/notificationHelper.js";
+import { sendPushToUsers } from "../utils/fcm.js";
+import {
+  ForbiddenError,
+  BadRequestError,
+  NotFoundError,
+} from "../utils/errors.js";
+import {
+  isValidEmailAddress,
+  normalizeEmail,
+} from "../utils/emailValidation.js";
+import { COLLAR_CATEGORIES } from "../models/jobs.model.js";
+import { buildPublicJobPath, buildPublicJobUrl } from "../utils/jobSlug.js";
 import {
   isPubliclyIndexable,
   notifyJobPublished,
   notifyJobWithdrawal,
-} from '../utils/googleIndexing.js';
+} from "../utils/googleIndexing.js";
 import {
   getEmployerResumeDownloadUsage,
   getFeatureLimit,
   requireEmployerJobPostLimit,
   resolveEmployerPlan,
-} from '../utils/employerPlanAccess.js';
-import { getEffectiveEmployerId } from '../utils/roleHelper.js';
-import { isPublicJobApprovalStatus, publicJobApprovalFilter } from '../utils/publicJobApproval.js';
-import crypto from 'crypto';
+} from "../utils/employerPlanAccess.js";
+import { getEffectiveEmployerId } from "../utils/roleHelper.js";
+import {
+  isPublicJobApprovalStatus,
+  publicJobApprovalFilter,
+} from "../utils/publicJobApproval.js";
+import crypto from "crypto";
 
 const jobsController = {};
 const MONTHLY_RESUME_LIMIT = 5;
 const JOB_ID_PREFIX = "JOB";
-const INTERNAL_EMPLOYER_EMAIL_REGEX = /^employer_.*_@internal\.coimbatorejobs\.in$/i;
+const INTERNAL_EMPLOYER_EMAIL_REGEX =
+  /^employer_.*_@internal\.coimbatorejobs\.in$/i;
 const BULK_JOB_TEMPLATE_COLUMNS = [
-  { header: 'S.No (Mandatory)', key: 'serialNumber', width: 18 },
-  { header: 'Industry (Mandatory)', key: 'industry', width: 28 },
-  { header: 'Functional Area (Department) (Mandatory)', key: 'functionalAreas', width: 36 },
-  { header: 'Role / Job Title (Mandatory)', key: 'title', width: 28 },
-  { header: 'Collar Category (Mandatory)', key: 'collarCategory', width: 24 },
-  { header: 'Job Description (Mandatory)', key: 'description', width: 44 },
-  { header: 'Required Skills (Mandatory)', key: 'skills', width: 30 },
-  { header: 'Contact Email (Mandatory)', key: 'contactEmail', width: 30 },
-  { header: 'Contact Username', key: 'contactUsername', width: 24 },
-  { header: 'Minimum Salary (Mandatory)', key: 'salaryMin', width: 22 },
-  { header: 'Maximum Salary (Mandatory)', key: 'salaryMax', width: 22 },
-  { header: 'Salary Unit (Mandatory)', key: 'salaryUnit', width: 22 },
-  { header: 'Experience (Mandatory)', key: 'experience', width: 20 },
-  { header: 'Qualification Type (Mandatory)', key: 'qualificationType', width: 28 },
-  { header: 'Exact Degree (Mandatory)', key: 'qualification', width: 32 },
-  { header: 'Gender', key: 'gender', width: 18 },
-  { header: 'Job Type (Mandatory)', key: 'jobType', width: 20 },
-  { header: 'Career Level (Mandatory)', key: 'careerLevel', width: 22 },
-  { header: 'Application Deadline (Mandatory)', key: 'applicationDeadline', width: 26 },
-  { header: 'Number of Openings (Mandatory)', key: 'positions', width: 26 },
-  { header: 'Max Applicants Allowed', key: 'maxApplicants', width: 24 },
-  { header: 'Target Cities (Mandatory)', key: 'cities', width: 30 },
-  { header: 'Country (Mandatory)', key: 'country', width: 20 },
-  { header: 'Office Address (HQ) (Mandatory)', key: 'completeAddress', width: 40 },
-  { header: 'Work Arrangement', key: 'remoteWork', width: 20 },
-  { header: 'Job Status', key: 'jobStatus', width: 18 },
+  { header: "S.No (Mandatory)", key: "serialNumber", width: 18 },
+  { header: "Industry (Mandatory)", key: "industry", width: 28 },
+  {
+    header: "Functional Area (Department) (Mandatory)",
+    key: "functionalAreas",
+    width: 36,
+  },
+  { header: "Role / Job Title (Mandatory)", key: "title", width: 28 },
+  { header: "Collar Category (Mandatory)", key: "collarCategory", width: 24 },
+  { header: "Job Description (Mandatory)", key: "description", width: 44 },
+  { header: "Required Skills (Mandatory)", key: "skills", width: 30 },
+  { header: "Contact Email (Mandatory)", key: "contactEmail", width: 30 },
+  { header: "Contact Username", key: "contactUsername", width: 24 },
+  { header: "Minimum Salary (Mandatory)", key: "salaryMin", width: 22 },
+  { header: "Maximum Salary (Mandatory)", key: "salaryMax", width: 22 },
+  { header: "Salary Unit (Mandatory)", key: "salaryUnit", width: 22 },
+  { header: "Experience (Mandatory)", key: "experience", width: 20 },
+  {
+    header: "Qualification Type (Mandatory)",
+    key: "qualificationType",
+    width: 28,
+  },
+  { header: "Exact Degree (Mandatory)", key: "qualification", width: 32 },
+  { header: "Gender", key: "gender", width: 18 },
+  { header: "Job Type (Mandatory)", key: "jobType", width: 20 },
+  { header: "Career Level (Mandatory)", key: "careerLevel", width: 22 },
+  {
+    header: "Application Deadline (Mandatory)",
+    key: "applicationDeadline",
+    width: 26,
+  },
+  { header: "Number of Openings (Mandatory)", key: "positions", width: 26 },
+  { header: "Max Applicants Allowed", key: "maxApplicants", width: 24 },
+  { header: "Target Cities (Mandatory)", key: "cities", width: 30 },
+  { header: "Country (Mandatory)", key: "country", width: 20 },
+  {
+    header: "Office Address (HQ) (Mandatory)",
+    key: "completeAddress",
+    width: 40,
+  },
+  { header: "Work Arrangement", key: "remoteWork", width: 20 },
+  { header: "Job Status", key: "jobStatus", width: 18 },
 ];
 
 const BULK_JOB_SAMPLE_ROW = {
-  serialNumber: 'EX',
-  industry: 'Information Technology',
-  functionalAreas: 'Software Development',
-  title: 'React Developer',
-  collarCategory: 'White Collar',
-  description: 'Build and maintain web applications.',
-  skills: 'React, JavaScript, Next.js',
-  contactEmail: 'hr@example.com',
-  contactUsername: 'HR Team',
-  salaryMin: '3',
-  salaryMax: '6',
-  salaryUnit: 'LPA',
-  experience: '1-3 Years',
-  qualificationType: 'ALL',
-  qualification: 'BE CSE, BTech AI DS',
-  gender: 'No Preference',
-  jobType: 'Full-time',
-  careerLevel: 'Mid Level',
-  applicationDeadline: '2026-12-31',
-  positions: '5',
-  maxApplicants: '100',
-  cities: 'Coimbatore, Chennai',
-  country: 'India',
-  completeAddress: 'Coimbatore office address',
-  remoteWork: 'On-site',
-  jobStatus: 'Published',
+  serialNumber: "EX",
+  industry: "Information Technology",
+  functionalAreas: "Software Development",
+  title: "React Developer",
+  collarCategory: "White Collar",
+  description: "Build and maintain web applications.",
+  skills: "React, JavaScript, Next.js",
+  contactEmail: "hr@example.com",
+  contactUsername: "HR Team",
+  salaryMin: "3",
+  salaryMax: "6",
+  salaryUnit: "LPA",
+  experience: "1-3 Years",
+  qualificationType: "ALL",
+  qualification: "BE CSE, BTech AI DS",
+  gender: "No Preference",
+  jobType: "Full-time",
+  careerLevel: "Mid Level",
+  applicationDeadline: "2026-12-31",
+  positions: "5",
+  maxApplicants: "100",
+  cities: "Coimbatore, Chennai",
+  country: "India",
+  completeAddress: "Coimbatore office address",
+  remoteWork: "On-site",
+  jobStatus: "Published",
 };
 
 // Google's default Indexing API quota is 200 publish requests per day for the
@@ -103,9 +137,11 @@ const BULK_JOB_SAMPLE_ROW = {
 // sitemap, and can be submitted later with POST /api/v1/indexing/reindex.
 const BULK_INDEXING_NOTIFY_LIMIT = 100;
 
+// buildJobId operation.
 const buildJobId = () =>
   `${JOB_ID_PREFIX}-${crypto.randomInt(10000000, 100000000)}`;
 
+// generateUniqueJobId operation.
 const generateUniqueJobId = async (session = null) => {
   let candidate = buildJobId();
 
@@ -116,10 +152,13 @@ const generateUniqueJobId = async (session = null) => {
   return candidate;
 };
 
+// ensureJobId operation.
 const ensureJobId = async (job, session = null) => {
   if (!job) return job;
 
-  const currentJobId = String(job.jobId || "").trim().toUpperCase();
+  const currentJobId = String(job.jobId || "")
+    .trim()
+    .toUpperCase();
   if (currentJobId) return job;
 
   job.jobId = await generateUniqueJobId(session);
@@ -127,15 +166,19 @@ const ensureJobId = async (job, session = null) => {
     await job.save({ session, validateBeforeSave: false });
   } else if (job._id) {
     await JobPost.updateOne(
-      { _id: job._id, $or: [{ jobId: { $exists: false } }, { jobId: "" }, { jobId: null }] },
+      {
+        _id: job._id,
+        $or: [{ jobId: { $exists: false } }, { jobId: "" }, { jobId: null }],
+      },
       { $set: { jobId: job.jobId } },
-      { session }
+      { session },
     );
   }
 
   return job;
 };
 
+// ensureJobIds operation.
 const ensureJobIds = async (jobs = []) => {
   for (const job of jobs) {
     await ensureJobId(job);
@@ -143,30 +186,39 @@ const ensureJobIds = async (jobs = []) => {
   return jobs;
 };
 
-const isRealEmail = (value = '') => {
+// isRealEmail operation.
+const isRealEmail = (value = "") => {
   const email = normalizeEmail(value);
   return (
     email &&
     isValidEmailAddress(email) &&
-    !email.endsWith('@internal.coimbatorejobs.in') &&
+    !email.endsWith("@internal.coimbatorejobs.in") &&
     !INTERNAL_EMPLOYER_EMAIL_REGEX.test(email)
   );
 };
 
+// shouldTreatAsSentenceBoundary operation.
 const shouldTreatAsSentenceBoundary = (input, index) => {
   const char = input[index];
-  if (char === '!' || char === '?') return true;
-  if (char !== '.') return false;
+  if (char === "!" || char === "?") return true;
+  if (char !== ".") return false;
 
   const nextChar = input[index + 1];
   if (!nextChar) return true;
 
-  return /\s/.test(nextChar) || nextChar === '<' || nextChar === '&' || /["')\]}]/.test(nextChar);
+  return (
+    /\s/.test(nextChar) ||
+    nextChar === "<" ||
+    nextChar === "&" ||
+    /["')\]}]/.test(nextChar)
+  );
 };
 
+// copyUnchangedToken operation.
 const copyUnchangedToken = (input, startIndex, result) => {
   const remaining = input.slice(startIndex);
-  const protectedMatch = /^(https?:\/\/|www\.)[^\s<]+|^[^\s@<]+@[^\s@<]+\.[^\s@<]+/i.exec(remaining);
+  const protectedMatch =
+    /^(https?:\/\/|www\.)[^\s<]+|^[^\s@<]+@[^\s@<]+\.[^\s@<]+/i.exec(remaining);
 
   if (!protectedMatch) {
     return { copied: false, result, nextIndex: startIndex };
@@ -180,119 +232,160 @@ const copyUnchangedToken = (input, startIndex, result) => {
 };
 
 const htmlEntityMap = {
-  amp: '&',
-  lt: '<',
-  gt: '>',
+  amp: "&",
+  lt: "<",
+  gt: ">",
   quot: '"',
   apos: "'",
-  nbsp: ' ',
+  nbsp: " ",
 };
 
-const decodeHtmlEntities = (value = '') =>
-  String(value || '').replace(/&(#(\d+)|#x([\da-f]+)|[a-z]+);/gi, (match, entity, decimal, hex) => {
-    if (decimal) return String.fromCodePoint(Number(decimal));
-    if (hex) return String.fromCodePoint(parseInt(hex, 16));
-    return htmlEntityMap[entity.toLowerCase()] ?? match;
-  });
+// decodeHtmlEntities operation.
+const decodeHtmlEntities = (value = "") =>
+  String(value || "").replace(
+    /&(#(\d+)|#x([\da-f]+)|[a-z]+);/gi,
+    (match, entity, decimal, hex) => {
+      if (decimal) return String.fromCodePoint(Number(decimal));
+      if (hex) return String.fromCodePoint(parseInt(hex, 16));
+      return htmlEntityMap[entity.toLowerCase()] ?? match;
+    },
+  );
 
-const stripHtmlToText = (value = '') =>
-  String(value || '')
-    .replace(/<script[\s\S]*?<\/script>/gi, '')
-    .replace(/<style[\s\S]*?<\/style>/gi, '')
-    .replace(/<\/?(p|div|section|article|header|footer|h[1-6]|tr|table|ul|ol)\b[^>]*>/gi, '\n')
-    .replace(/<li\b[^>]*>/gi, '\n- ')
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<[^>]+>/g, '');
+// stripHtmlToText operation.
+const stripHtmlToText = (value = "") =>
+  String(value || "")
+    .replace(/<script[\s\S]*?<\/script>/gi, "")
+    .replace(/<style[\s\S]*?<\/style>/gi, "")
+    .replace(
+      /<\/?(p|div|section|article|header|footer|h[1-6]|tr|table|ul|ol)\b[^>]*>/gi,
+      "\n",
+    )
+    .replace(/<li\b[^>]*>/gi, "\n- ")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<[^>]+>/g, "");
 
-const escapeHtml = (value = '') =>
-  String(value || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
+// escapeHtml operation.
+const escapeHtml = (value = "") =>
+  String(value || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 
-const plainTextToHtml = (value = '') =>
+// plainTextToHtml operation.
+const plainTextToHtml = (value = "") =>
   normalizeJobDescriptionText(value)
     .split(/\n{2,}/)
-    .map((paragraph) => paragraph.replace(/\n/g, '<br>'))
-    .map((paragraph) => `<p>${escapeHtml(paragraph).replace(/&lt;br&gt;/g, '<br>')}</p>`)
-    .join('');
+    .map((paragraph) => paragraph.replace(/\n/g, "<br>"))
+    .map(
+      (paragraph) =>
+        `<p>${escapeHtml(paragraph).replace(/&lt;br&gt;/g, "<br>")}</p>`,
+    )
+    .join("");
 
-const getSafeQuillClassAttribute = (attrs = '') => {
+// getSafeQuillClassAttribute operation.
+const getSafeQuillClassAttribute = (attrs = "") => {
   const classMatch = /\sclass=(["'])(.*?)\1/i.exec(attrs);
-  if (!classMatch) return '';
+  if (!classMatch) return "";
 
   const safeClasses = classMatch[2]
     .split(/\s+/)
     .filter((className) =>
-      /^ql-align-(center|right|justify)$/i.test(className)
+      /^ql-align-(center|right|justify)$/i.test(className),
     );
 
-  return safeClasses.length ? ` class="${safeClasses.join(' ')}"` : '';
+  return safeClasses.length ? ` class="${safeClasses.join(" ")}"` : "";
 };
 
-const normalizeJobDescriptionText = (value = '') => {
-  const input = String(value || '');
-  const withoutHtml = /<\/?[a-z][\s\S]*>/i.test(input) ? stripHtmlToText(input) : input;
+// normalizeJobDescriptionText operation.
+const normalizeJobDescriptionText = (value = "") => {
+  const input = String(value || "");
+  const withoutHtml = /<\/?[a-z][\s\S]*>/i.test(input)
+    ? stripHtmlToText(input)
+    : input;
 
   return decodeHtmlEntities(withoutHtml)
-    .normalize('NFKC')
-    .replace(/[\u200B-\u200D\uFEFF]/g, '')
-    .replace(/\u00A0/g, ' ')
-    .replace(/[ \t\f\v]+/g, ' ')
-    .replace(/ *\n+ */g, '\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .split('\n')
+    .normalize("NFKC")
+    .replace(/[\u200B-\u200D\uFEFF]/g, "")
+    .replace(/\u00A0/g, " ")
+    .replace(/[ \t\f\v]+/g, " ")
+    .replace(/ *\n+ */g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .split("\n")
     .map((line) => line.trim())
-    .join('\n')
+    .join("\n")
     .trim();
 };
 
-const sanitizeJobDescriptionHtml = (value = '') => {
-  const rawInput = String(value || '').trim();
-  const input = /&lt;\/?(p|h[1-6]|ul|ol|li|strong|em|span|div|br|a)\b/i.test(rawInput)
+// sanitizeJobDescriptionHtml operation.
+const sanitizeJobDescriptionHtml = (value = "") => {
+  const rawInput = String(value || "").trim();
+  const input = /&lt;\/?(p|h[1-6]|ul|ol|li|strong|em|span|div|br|a)\b/i.test(
+    rawInput,
+  )
     ? decodeHtmlEntities(rawInput)
     : rawInput;
-  if (!input) return '';
+  if (!input) return "";
   if (!/<\/?[a-z][\s\S]*>/i.test(input)) return plainTextToHtml(input);
 
   return input
-    .replace(/<script[\s\S]*?<\/script>/gi, '')
-    .replace(/<style[\s\S]*?<\/style>/gi, '')
-    .replace(/<\/?h[4-6]\b[^>]*>/gi, (tag) => (tag.startsWith('</') ? '</p>' : '<p>'))
-    .replace(/<span\b([^>]*)>/gi, (_match, attrs) => `<span${getSafeQuillClassAttribute(attrs)}>`)
-    .replace(/<div\b([^>]*)>/gi, (_match, attrs) => `<p${getSafeQuillClassAttribute(attrs)}>`)
-    .replace(/<\/div>/gi, '</p>')
-    .replace(/<b\b[^>]*>/gi, '<strong>')
-    .replace(/<\/b>/gi, '</strong>')
-    .replace(/<i\b[^>]*>/gi, '<em>')
-    .replace(/<\/i>/gi, '</em>')
+    .replace(/<script[\s\S]*?<\/script>/gi, "")
+    .replace(/<style[\s\S]*?<\/style>/gi, "")
+    .replace(/<\/?h[4-6]\b[^>]*>/gi, (tag) =>
+      tag.startsWith("</") ? "</p>" : "<p>",
+    )
+    .replace(
+      /<span\b([^>]*)>/gi,
+      (_match, attrs) => `<span${getSafeQuillClassAttribute(attrs)}>`,
+    )
+    .replace(
+      /<div\b([^>]*)>/gi,
+      (_match, attrs) => `<p${getSafeQuillClassAttribute(attrs)}>`,
+    )
+    .replace(/<\/div>/gi, "</p>")
+    .replace(/<b\b[^>]*>/gi, "<strong>")
+    .replace(/<\/b>/gi, "</strong>")
+    .replace(/<i\b[^>]*>/gi, "<em>")
+    .replace(/<\/i>/gi, "</em>")
     .replace(/<a\b[^>]*href=(["'])(.*?)\1[^>]*>/gi, (_match, _quote, href) => {
-      const safeHref = /^(https?:\/\/|mailto:|tel:|\/)/i.test(href) ? href : '#';
+      const safeHref = /^(https?:\/\/|mailto:|tel:|\/)/i.test(href)
+        ? href
+        : "#";
       return `<a href="${escapeHtml(safeHref)}" target="_blank" rel="noopener noreferrer">`;
     })
     .replace(/<a\b[^>]*>/gi, '<a href="#">')
-    .replace(/<br\b[^>]*\/?>/gi, '<br>')
-    .replace(/<(p|ul|ol|li|strong|em|u|s|h[1-3])\b([^>]*)>/gi, (_match, tag, attrs) => `<${tag.toLowerCase()}${getSafeQuillClassAttribute(attrs)}>`)
-    .replace(/<\/(p|ul|ol|li|strong|em|u|s|h[1-3]|span)>/gi, (_match, tag) => `</${tag.toLowerCase()}>`)
-    .replace(/<(?!\/?a\b|br\b|\/?(p|ul|ol|li|strong|em|u|s|h[1-3]|span)\b)[^>]+>/gi, '')
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/[ \t\f\v]+/g, ' ')
-    .replace(/>\s+</g, '><')
+    .replace(/<br\b[^>]*\/?>/gi, "<br>")
+    .replace(
+      /<(p|ul|ol|li|strong|em|u|s|h[1-3])\b([^>]*)>/gi,
+      (_match, tag, attrs) =>
+        `<${tag.toLowerCase()}${getSafeQuillClassAttribute(attrs)}>`,
+    )
+    .replace(
+      /<\/(p|ul|ol|li|strong|em|u|s|h[1-3]|span)>/gi,
+      (_match, tag) => `</${tag.toLowerCase()}>`,
+    )
+    .replace(
+      /<(?!\/?a\b|br\b|\/?(p|ul|ol|li|strong|em|u|s|h[1-3]|span)\b)[^>]+>/gi,
+      "",
+    )
+    .replace(/&nbsp;/gi, " ")
+    .replace(/[ \t\f\v]+/g, " ")
+    .replace(/>\s+</g, "><")
     .trim();
 };
 
-const normalizeJobDescriptionSentences = (value = '') => {
+// normalizeJobDescriptionSentences operation.
+const normalizeJobDescriptionSentences = (value = "") => {
   const input = normalizeJobDescriptionText(value);
-  let result = '';
+  let result = "";
   let shouldCapitalize = true;
 
   for (let i = 0; i < input.length; i += 1) {
     const char = input[i];
 
-    if (char === '<') {
-      const tagEndIndex = input.indexOf('>', i + 1);
+    if (char === "<") {
+      const tagEndIndex = input.indexOf(">", i + 1);
       if (tagEndIndex === -1) {
         result += char;
         continue;
@@ -307,8 +400,8 @@ const normalizeJobDescriptionSentences = (value = '') => {
       continue;
     }
 
-    if (char === '&') {
-      const entityEndIndex = input.indexOf(';', i + 1);
+    if (char === "&") {
+      const entityEndIndex = input.indexOf(";", i + 1);
       if (entityEndIndex !== -1 && entityEndIndex - i <= 12) {
         result += input.slice(i, entityEndIndex + 1);
         i = entityEndIndex;
@@ -341,17 +434,24 @@ const normalizeJobDescriptionSentences = (value = '') => {
   return result;
 };
 
+// addRealEmail operation.
 const addRealEmail = (recipients, value) => {
   const email = normalizeEmail(value);
   if (isRealEmail(email)) recipients.add(email);
 };
 
+// buildPublicJobLink operation.
 const buildPublicJobLink = (job) => {
-  const frontendBaseUrl = String(process.env.FRONTEND_URL || 'https://coimbatorejobs.in').trim().replace(/\/+$/, '');
+  const frontendBaseUrl = String(
+    process.env.FRONTEND_URL || "https://coimbatorejobs.in",
+  )
+    .trim()
+    .replace(/\/+$/, "");
   const publicId = job?.slug || job?._id;
   return `${frontendBaseUrl}/job/${publicId}`;
 };
 
+// buildEmailJobDetails operation.
 const buildEmailJobDetails = (job) => ({
   jobType: job?.jobType,
   experience: job?.experience,
@@ -362,12 +462,13 @@ const buildEmailJobDetails = (job) => ({
     : undefined,
   role: job?.role?.name,
   location: Array.isArray(job?.location?.city)
-    ? job.location.city.join(', ')
+    ? job.location.city.join(", ")
     : job?.location?.city,
   positions: job?.positions?.total,
   applicationDeadline: job?.applicationDeadline,
 });
 
+// getIstMonthKey operation.
 const getIstMonthKey = () =>
   new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Kolkata",
@@ -375,13 +476,16 @@ const getIstMonthKey = () =>
     month: "2-digit",
   }).format(new Date());
 
-const toSafeString = (value) => String(value ?? '').trim();
+// toSafeString operation.
+const toSafeString = (value) => String(value ?? "").trim();
+// slugifyValue operation.
 const slugifyValue = (value) =>
   toSafeString(value)
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
 
+// createUniqueSlug operation.
 const createUniqueSlug = async (Model, baseValue) => {
   const base = slugifyValue(baseValue) || `custom-${Date.now()}`;
   let candidate = base;
@@ -393,47 +497,57 @@ const createUniqueSlug = async (Model, baseValue) => {
   return candidate;
 };
 
+// applyCurrentRoleCollarCategory operation.
 const applyCurrentRoleCollarCategory = (job) => {
   if (!job) return job;
-  const plainJob = typeof job.toObject === 'function' ? job.toObject() : { ...job };
-  const roleDefaultCollar = plainJob?.role?.defaultCollarCategory || '';
+  const plainJob =
+    typeof job.toObject === "function" ? job.toObject() : { ...job };
+  const roleDefaultCollar = plainJob?.role?.defaultCollarCategory || "";
 
   return {
     ...plainJob,
-    collarCategory: roleDefaultCollar || plainJob.collarCategory || '',
+    collarCategory: roleDefaultCollar || plainJob.collarCategory || "",
   };
 };
 
-const SALARY_UNITS = ['HOUR', 'DAY', 'WEEK', 'MONTH', 'YEAR'];
+const SALARY_UNITS = ["HOUR", "DAY", "WEEK", "MONTH", "YEAR"];
 
 // Validates and normalizes an optional structured salary payload.
 // Returns `undefined` when no usable salary (no min/max) is supplied so the
 // stored document stays salary-less; throws BadRequestError on invalid input.
 const normalizeSalaryInput = (salary) => {
-  if (salary === undefined || salary === null || salary === '') return undefined;
-  if (typeof salary !== 'object' || Array.isArray(salary)) {
-    throw new BadRequestError('salary must be an object with min/max/currency/unit');
+  if (salary === undefined || salary === null || salary === "")
+    return undefined;
+  if (typeof salary !== "object" || Array.isArray(salary)) {
+    throw new BadRequestError(
+      "salary must be an object with min/max/currency/unit",
+    );
   }
 
   const result = {};
 
+  // parseAmount operation.
   const parseAmount = (value, label) => {
-    if (value === undefined || value === null || value === '') return undefined;
+    if (value === undefined || value === null || value === "") return undefined;
     const num = Number(value);
     if (Number.isNaN(num) || num < 0) {
-      throw new BadRequestError(`salary.${label} must be a non-negative number`);
+      throw new BadRequestError(
+        `salary.${label} must be a non-negative number`,
+      );
     }
     return num;
   };
 
-  const min = parseAmount(salary.min, 'min');
-  const max = parseAmount(salary.max, 'max');
+  const min = parseAmount(salary.min, "min");
+  const max = parseAmount(salary.max, "max");
 
   // No numeric bounds => treat as no structured salary (keep legacy behavior).
   if (min === undefined && max === undefined) return undefined;
 
   if (min !== undefined && max !== undefined && min > max) {
-    throw new BadRequestError('salary.min must be less than or equal to salary.max');
+    throw new BadRequestError(
+      "salary.min must be less than or equal to salary.max",
+    );
   }
 
   if (min !== undefined) result.min = min;
@@ -441,11 +555,13 @@ const normalizeSalaryInput = (salary) => {
 
   result.currency = salary.currency
     ? String(salary.currency).trim().toUpperCase()
-    : 'INR';
+    : "INR";
 
-  const unit = salary.unit ? String(salary.unit).trim().toUpperCase() : 'YEAR';
+  const unit = salary.unit ? String(salary.unit).trim().toUpperCase() : "YEAR";
   if (!SALARY_UNITS.includes(unit)) {
-    throw new BadRequestError(`salary.unit must be one of: ${SALARY_UNITS.join(', ')}`);
+    throw new BadRequestError(
+      `salary.unit must be one of: ${SALARY_UNITS.join(", ")}`,
+    );
   }
   result.unit = unit;
 
@@ -454,14 +570,14 @@ const normalizeSalaryInput = (salary) => {
 
 // Maps the free-text jobType to Google JobPosting `employmentType` enum values.
 const EMPLOYMENT_TYPE_MAP = {
-  fulltime: 'FULL_TIME',
-  parttime: 'PART_TIME',
-  contract: 'CONTRACTOR',
-  contractor: 'CONTRACTOR',
-  freelance: 'CONTRACTOR',
-  internship: 'INTERN',
-  intern: 'INTERN',
-  temporary: 'TEMPORARY',
+  fulltime: "FULL_TIME",
+  parttime: "PART_TIME",
+  contract: "CONTRACTOR",
+  contractor: "CONTRACTOR",
+  freelance: "CONTRACTOR",
+  internship: "INTERN",
+  intern: "INTERN",
+  temporary: "TEMPORARY",
 };
 
 // Derives normalized, SEO-friendly fields (Google JobPosting) from existing job
@@ -470,14 +586,14 @@ const EMPLOYMENT_TYPE_MAP = {
 const buildJobPostingSeoFields = (job) => {
   if (!job) return {};
 
-  const employmentKey = String(job.jobType || '')
+  const employmentKey = String(job.jobType || "")
     .toLowerCase()
-    .replace(/[^a-z]/g, '');
+    .replace(/[^a-z]/g, "");
   const employmentType = EMPLOYMENT_TYPE_MAP[employmentKey];
 
   const jobLocationType =
-    String(job.remoteWork || '').toLowerCase() === 'remote'
-      ? 'TELECOMMUTE'
+    String(job.remoteWork || "").toLowerCase() === "remote"
+      ? "TELECOMMUTE"
       : undefined;
 
   const cityValue = Array.isArray(job.location?.city)
@@ -501,27 +617,39 @@ const buildJobPostingSeoFields = (job) => {
   };
 };
 
+// resolveIndustryId operation.
 const resolveIndustryId = async (industryValue) => {
   const normalized = toSafeString(industryValue);
-  if (!normalized) throw new BadRequestError('Invalid or missing industry');
+  if (!normalized) throw new BadRequestError("Invalid or missing industry");
 
   if (mongoose.Types.ObjectId.isValid(normalized)) {
-    const found = await Industry.findById(normalized).select('_id');
+    const found = await Industry.findById(normalized).select("_id");
     if (found) return found._id;
   }
 
-  const regex = new RegExp(`^${normalized.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
-  const existing = await Industry.findOne({ name: regex }).select('_id');
+  const regex = new RegExp(
+    `^${normalized.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`,
+    "i",
+  );
+  const existing = await Industry.findOne({ name: regex }).select("_id");
   if (existing) return existing._id;
 
   const slug = await createUniqueSlug(Industry, normalized);
-  const created = await Industry.create({ name: normalized, slug, isActive: true });
+  const created = await Industry.create({
+    name: normalized,
+    slug,
+    isActive: true,
+  });
   return created._id;
 };
 
+// resolveFunctionalAreaIds operation.
 const resolveFunctionalAreaIds = async (functionalAreasInput, industryId) => {
-  if (!Array.isArray(functionalAreasInput) || functionalAreasInput.length === 0) {
-    throw new BadRequestError('functionalAreas required (array)');
+  if (
+    !Array.isArray(functionalAreasInput) ||
+    functionalAreasInput.length === 0
+  ) {
+    throw new BadRequestError("functionalAreas required (array)");
   }
 
   const ids = [];
@@ -530,22 +658,31 @@ const resolveFunctionalAreaIds = async (functionalAreasInput, industryId) => {
     if (!value) continue;
 
     if (mongoose.Types.ObjectId.isValid(value)) {
-      const found = await FunctionalArea.findById(value).select('_id');
+      const found = await FunctionalArea.findById(value).select("_id");
       if (found) {
         ids.push(found._id);
         continue;
       }
     }
 
-    const regex = new RegExp(`^${value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
-    let existing = await FunctionalArea.findOne({ name: regex, industry: industryId }).select('_id');
+    const regex = new RegExp(
+      `^${value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`,
+      "i",
+    );
+    let existing = await FunctionalArea.findOne({
+      name: regex,
+      industry: industryId,
+    }).select("_id");
     if (!existing) {
-      existing = await FunctionalArea.findOne({ name: regex, isGlobal: true }).select('_id');
+      existing = await FunctionalArea.findOne({
+        name: regex,
+        isGlobal: true,
+      }).select("_id");
     }
     if (!existing) {
       // Fallback: name is globally unique in DB (name_1 unique index),
       // so reuse any existing same-name functional area regardless of industry.
-      existing = await FunctionalArea.findOne({ name: regex }).select('_id');
+      existing = await FunctionalArea.findOne({ name: regex }).select("_id");
     }
 
     if (existing) {
@@ -566,7 +703,9 @@ const resolveFunctionalAreaIds = async (functionalAreasInput, industryId) => {
     } catch (error) {
       // Handle race/parallel requests creating same functional area name.
       if (error?.code === 11000) {
-        const duplicate = await FunctionalArea.findOne({ name: regex }).select('_id');
+        const duplicate = await FunctionalArea.findOne({ name: regex }).select(
+          "_id",
+        );
         if (duplicate) {
           ids.push(duplicate._id);
           continue;
@@ -576,27 +715,39 @@ const resolveFunctionalAreaIds = async (functionalAreasInput, industryId) => {
     }
   }
 
+  // uniqueIds operation.
   const uniqueIds = Array.from(new Set(ids.map((id) => String(id))));
   if (!uniqueIds.length) {
-    throw new BadRequestError('functionalAreas required (array)');
+    throw new BadRequestError("functionalAreas required (array)");
   }
   return uniqueIds;
 };
 
-const resolveRoleId = async (roleValue, functionalAreaIds, actorId = null, collarCategory = null) => {
+const resolveRoleId = async (
+  roleValue,
+  functionalAreaIds,
+  actorId = null,
+  collarCategory = null,
+) => {
   const normalized = toSafeString(roleValue);
   if (!normalized) return null;
 
   if (mongoose.Types.ObjectId.isValid(normalized)) {
-    const found = await Role.findById(normalized).select('_id');
+    const found = await Role.findById(normalized).select("_id");
     if (found) return found._id;
   }
 
   const primaryFaId = functionalAreaIds?.[0];
   if (!primaryFaId) return null;
 
-  const regex = new RegExp(`^${normalized.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
-  const existing = await Role.findOne({ name: regex, functionalArea: primaryFaId }).select('_id');
+  const regex = new RegExp(
+    `^${normalized.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`,
+    "i",
+  );
+  const existing = await Role.findOne({
+    name: regex,
+    functionalArea: primaryFaId,
+  }).select("_id");
   if (existing) return existing._id;
 
   const slug = await createUniqueSlug(Role, normalized);
@@ -613,6 +764,7 @@ const resolveRoleId = async (roleValue, functionalAreaIds, actorId = null, colla
   return created._id;
 };
 
+// resolveSkillIds operation.
 const resolveSkillIds = async (skillsInput = []) => {
   if (!Array.isArray(skillsInput) || skillsInput.length === 0) return [];
   const ids = [];
@@ -622,15 +774,18 @@ const resolveSkillIds = async (skillsInput = []) => {
     if (!value) continue;
 
     if (mongoose.Types.ObjectId.isValid(value)) {
-      const found = await Skill.findById(value).select('_id');
+      const found = await Skill.findById(value).select("_id");
       if (found) {
         ids.push(found._id);
         continue;
       }
     }
 
-    const regex = new RegExp(`^${value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
-    const existing = await Skill.findOne({ name: regex }).select('_id');
+    const regex = new RegExp(
+      `^${value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`,
+      "i",
+    );
+    const existing = await Skill.findOne({ name: regex }).select("_id");
     if (existing) {
       ids.push(existing._id);
       continue;
@@ -644,40 +799,52 @@ const resolveSkillIds = async (skillsInput = []) => {
   return Array.from(new Set(ids.map((id) => String(id))));
 };
 
+// splitBulkValues operation.
 const splitBulkValues = (value) =>
   toSafeString(value)
     .split(/[,;\n]/)
     .map((item) => item.trim())
     .filter(Boolean);
 
+// hasBulkValue operation.
 const hasBulkValue = (value) => {
   if (value instanceof Date) return true;
   return Boolean(toSafeString(value));
 };
 
+// normalizeHeaderKey operation.
 const normalizeHeaderKey = (value) =>
   toSafeString(value)
-    .replace(/\(mandatory\)/ig, '')
-    .replace(/[^a-z0-9]+/gi, '')
+    .replace(/\(mandatory\)/gi, "")
+    .replace(/[^a-z0-9]+/gi, "")
     .toLowerCase();
 
 const BULK_HEADER_KEY_MAP = new Map(
-  BULK_JOB_TEMPLATE_COLUMNS.map((column) => [normalizeHeaderKey(column.header), column.key])
+  BULK_JOB_TEMPLATE_COLUMNS.map((column) => [
+    normalizeHeaderKey(column.header),
+    column.key,
+  ]),
 );
 
+// getCellText operation.
 const getCellText = (cell) => {
   const value = cell?.value;
-  if (value === null || value === undefined) return '';
+  if (value === null || value === undefined) return "";
   if (value instanceof Date) return value.toISOString().slice(0, 10);
-  if (typeof value === 'object') {
+  if (typeof value === "object") {
     if (value.text) return toSafeString(value.text);
     if (value.result !== undefined) return toSafeString(value.result);
-    if (Array.isArray(value.richText)) return value.richText.map((part) => part.text || '').join('').trim();
+    if (Array.isArray(value.richText))
+      return value.richText
+        .map((part) => part.text || "")
+        .join("")
+        .trim();
     if (value.hyperlink && value.text) return toSafeString(value.text);
   }
   return toSafeString(value);
 };
 
+// getCellDate operation.
 const getCellDate = (cell) => {
   const value = cell?.value;
   if (value instanceof Date) return value;
@@ -687,12 +854,13 @@ const getCellDate = (cell) => {
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 };
 
-const getBulkJobCycleDateFilter = (cycle = 'Monthly') => {
-  if (cycle === 'Total') return {};
+// getBulkJobCycleDateFilter operation.
+const getBulkJobCycleDateFilter = (cycle = "Monthly") => {
+  if (cycle === "Total") return {};
 
   const now = new Date();
   const start = new Date(now);
-  if (cycle === 'Daily') {
+  if (cycle === "Daily") {
     start.setHours(0, 0, 0, 0);
   } else {
     start.setDate(1);
@@ -701,25 +869,27 @@ const getBulkJobCycleDateFilter = (cycle = 'Monthly') => {
   return { createdAt: { $gte: start } };
 };
 
+// ensureBulkJobPlanLimit operation.
 const ensureBulkJobPlanLimit = async (req, res, employerId, incomingCount) => {
-  if (req.user?.role !== 'employer') return true;
+  if (req.user?.role !== "employer") return true;
 
   const plan = await resolveEmployerPlan(req.user.id);
   if (!plan) {
     res.status(403).json({
       success: false,
-      code: 'PLAN_REQUIRED',
-      message: 'Your employer account needs an active payment plan to use this feature.',
+      code: "PLAN_REQUIRED",
+      message:
+        "Your employer account needs an active payment plan to use this feature.",
     });
     return false;
   }
 
-  const feature = getFeatureLimit(plan, 'jobPostingLimit', 'jobLimit');
+  const feature = getFeatureLimit(plan, "jobPostingLimit", "jobLimit");
   if (!feature.enabled || feature.limit === 0) {
     res.status(403).json({
       success: false,
-      code: 'PLAN_LIMIT_REACHED',
-      message: 'Job posting is not included in your current plan.',
+      code: "PLAN_LIMIT_REACHED",
+      message: "Job posting is not included in your current plan.",
     });
     return false;
   }
@@ -735,7 +905,7 @@ const ensureBulkJobPlanLimit = async (req, res, employerId, incomingCount) => {
   if (incomingCount > remaining) {
     res.status(429).json({
       success: false,
-      code: 'PLAN_LIMIT_REACHED',
+      code: "PLAN_LIMIT_REACHED",
       message: `Bulk upload has ${incomingCount} job(s), but your current plan allows only ${remaining} more job post(s) this ${feature.cycle.toLowerCase()} cycle.`,
       limit: feature.limit,
       used,
@@ -748,79 +918,94 @@ const ensureBulkJobPlanLimit = async (req, res, employerId, incomingCount) => {
   return true;
 };
 
+// resolveBulkCompanyProfile operation.
 const resolveBulkCompanyProfile = async ({ employerId }) => {
   const profiles = await CompanyProfile.find({ employer: employerId })
-    .select('_id companyName status employer email')
+    .select("_id companyName status employer email")
     .sort({ createdAt: 1 });
   if (!profiles.length) {
-    throw new NotFoundError('Company profile not found for this employer, Please create a company profile first.');
+    throw new NotFoundError(
+      "Company profile not found for this employer, Please create a company profile first.",
+    );
   }
 
-  const profile = profiles.find((item) => item.status === 'approved');
-  if (!profile) throw new ForbiddenError('Company profile must be approved before posting jobs');
+  // profile operation.
+  const profile = profiles.find((item) => item.status === "approved");
+  if (!profile)
+    throw new ForbiddenError(
+      "Company profile must be approved before posting jobs",
+    );
 
   return profile;
 };
 
+// buildBulkJobPayload operation.
 const buildBulkJobPayload = (row, companyProfileDoc, req) => {
   const requiredColumns = [
-    ['industry', 'Industry'],
-    ['functionalAreas', 'Functional Area (Department)'],
-    ['title', 'Role / Job Title'],
-    ['collarCategory', 'Collar Category'],
-    ['description', 'Job Description'],
-    ['contactEmail', 'Contact Email'],
-    ['salaryMin', 'Minimum Salary'],
-    ['salaryMax', 'Maximum Salary'],
-    ['salaryUnit', 'Salary Unit'],
-    ['experience', 'Experience'],
-    ['qualificationType', 'Qualification Type'],
-    ['qualification', 'Exact Degree'],
-    ['jobType', 'Job Type'],
-    ['careerLevel', 'Career Level'],
-    ['applicationDeadline', 'Application Deadline'],
-    ['positions', 'Number of Openings'],
-    ['cities', 'Target Cities'],
-    ['country', 'Country'],
-    ['completeAddress', 'Office Address (HQ)'],
+    ["industry", "Industry"],
+    ["functionalAreas", "Functional Area (Department)"],
+    ["title", "Role / Job Title"],
+    ["collarCategory", "Collar Category"],
+    ["description", "Job Description"],
+    ["contactEmail", "Contact Email"],
+    ["salaryMin", "Minimum Salary"],
+    ["salaryMax", "Maximum Salary"],
+    ["salaryUnit", "Salary Unit"],
+    ["experience", "Experience"],
+    ["qualificationType", "Qualification Type"],
+    ["qualification", "Exact Degree"],
+    ["jobType", "Job Type"],
+    ["careerLevel", "Career Level"],
+    ["applicationDeadline", "Application Deadline"],
+    ["positions", "Number of Openings"],
+    ["cities", "Target Cities"],
+    ["country", "Country"],
+    ["completeAddress", "Office Address (HQ)"],
   ];
   const missingColumns = requiredColumns
     .filter(([key]) => !hasBulkValue(row[key]))
     .map(([, label]) => label);
 
   if (missingColumns.length) {
-    throw new BadRequestError(`Missing mandatory column values: ${missingColumns.join(', ')}`);
+    throw new BadRequestError(
+      `Missing mandatory column values: ${missingColumns.join(", ")}`,
+    );
   }
 
   const salaryUnit = toSafeString(row.salaryUnit);
   const normalizedSalaryUnit = salaryUnit
     .toLowerCase()
-    .replace(/₹/g, 'rs')
-    .replace(/\s+/g, '');
-  const isMonthlyK = normalizedSalaryUnit.includes('k/month') || normalizedSalaryUnit.includes('kpermonth') || normalizedSalaryUnit.includes('rs k/month'.replace(/\s+/g, ''));
+    .replace(/₹/g, "rs")
+    .replace(/\s+/g, "");
+  const isMonthlyK =
+    normalizedSalaryUnit.includes("k/month") ||
+    normalizedSalaryUnit.includes("kpermonth") ||
+    normalizedSalaryUnit.includes("rs k/month".replace(/\s+/g, ""));
   const offeredSalary = isMonthlyK
     ? `${toSafeString(row.salaryMin)}K - ${toSafeString(row.salaryMax)}K /Month`
     : `${toSafeString(row.salaryMin)} - ${toSafeString(row.salaryMax)} LPA`;
 
   return {
     title: toSafeString(row.title),
-    description: normalizeJobDescriptionSentences(toSafeString(row.description)),
+    description: normalizeJobDescriptionSentences(
+      toSafeString(row.description),
+    ),
     contactEmail: toSafeString(row.contactEmail) || companyProfileDoc.email,
     contactUsername: toSafeString(row.contactUsername),
-    jobType: toSafeString(row.jobType) || 'Full-time',
+    jobType: toSafeString(row.jobType) || "Full-time",
     offeredSalary,
     careerLevel: toSafeString(row.careerLevel),
     experience: toSafeString(row.experience),
-    gender: toSafeString(row.gender) || 'No Preference',
+    gender: toSafeString(row.gender) || "No Preference",
     industry: toSafeString(row.industry),
     qualification: splitBulkValues(row.qualification),
     applicationDeadline: row.applicationDeadline,
     location: {
-      country: toSafeString(row.country) || 'India',
+      country: toSafeString(row.country) || "India",
       city: splitBulkValues(row.cities),
       completeAddress: toSafeString(row.completeAddress),
     },
-    remoteWork: toSafeString(row.remoteWork) || 'On-site',
+    remoteWork: toSafeString(row.remoteWork) || "On-site",
     positions: { total: Number(row.positions) || 0 },
     maxApplicants: row.maxApplicants ? Number(row.maxApplicants) : null,
     companyProfile: companyProfileDoc._id,
@@ -834,20 +1019,25 @@ const buildBulkJobPayload = (row, companyProfileDoc, req) => {
   };
 };
 
-const JOB_STATUSES = JobPost.schema.path('status').enumValues;
+const JOB_STATUSES = JobPost.schema.path("status").enumValues;
 
 /**
  * Validates a requested job status. Blank keeps the historical default,
  * Published; matching is case-insensitive so spreadsheet input such as "draft"
  * works. Anything else is rejected.
  */
+// normalizeRequestedJobStatus operation.
 const normalizeRequestedJobStatus = (value) => {
   const text = toSafeString(value);
-  if (!text) return 'Published';
+  if (!text) return "Published";
 
-  const status = JOB_STATUSES.find((candidate) => candidate.toLowerCase() === text.toLowerCase());
+  const status = JOB_STATUSES.find(
+    (candidate) => candidate.toLowerCase() === text.toLowerCase(),
+  );
   if (!status) {
-    throw new BadRequestError(`status must be one of: ${JOB_STATUSES.join(', ')}`);
+    throw new BadRequestError(
+      `status must be one of: ${JOB_STATUSES.join(", ")}`,
+    );
   }
   return status;
 };
@@ -862,25 +1052,35 @@ const normalizeRequestedJobStatus = (value) => {
  *
  * A Closed job also records who closed it, mirroring updateJobPost.
  */
+// buildNewJobLifecycleFields operation.
 const buildNewJobLifecycleFields = ({ requestedStatus, userRole, actorId }) => {
-  const isPostedByAdmin = ['hr-admin', 'superadmin'].includes(userRole);
-  const status = isPostedByAdmin ? 'Draft' : requestedStatus;
+  const isPostedByAdmin = ["hr-admin", "superadmin"].includes(userRole);
+  const status = isPostedByAdmin ? "Draft" : requestedStatus;
 
   return {
     status,
-    ...(status === 'Closed'
+    ...(status === "Closed"
       ? {
           closedAt: new Date(),
           closedBy: actorId,
-          closedByRole: ['employer', 'hr-admin', 'superadmin'].includes(userRole) ? userRole : 'system',
+          closedByRole: ["employer", "hr-admin", "superadmin"].includes(
+            userRole,
+          )
+            ? userRole
+            : "system",
         }
       : {}),
-    jobApprovalStatus: isPostedByAdmin ? 'pending' : 'not_required',
+    jobApprovalStatus: isPostedByAdmin ? "pending" : "not_required",
     jobApprovalRequestedAt: isPostedByAdmin ? new Date() : null,
   };
 };
 
-const createJobPostFromPayload = async ({ payload, employerId, userRole, actorId }) => {
+const createJobPostFromPayload = async ({
+  payload,
+  employerId,
+  userRole,
+  actorId,
+}) => {
   const {
     title,
     description,
@@ -907,13 +1107,27 @@ const createJobPostFromPayload = async ({ payload, employerId, userRole, actorId
   } = payload;
 
   const requiredFields = [
-    'title', 'description', 'contactEmail', 'jobType',
-    'offeredSalary', 'careerLevel', 'experience', 'skills', 'qualification',
-    'applicationDeadline', 'positions', 'location', 'functionalAreas', 'collarCategory'
+    "title",
+    "description",
+    "contactEmail",
+    "jobType",
+    "offeredSalary",
+    "careerLevel",
+    "experience",
+    "skills",
+    "qualification",
+    "applicationDeadline",
+    "positions",
+    "location",
+    "functionalAreas",
+    "collarCategory",
   ];
-  const missingFields = requiredFields.filter(field => !payload[field]);
+  // missingFields operation.
+  const missingFields = requiredFields.filter((field) => !payload[field]);
   if (missingFields.length > 0) {
-    throw new BadRequestError(`Missing required fields: ${missingFields.join(', ')}`);
+    throw new BadRequestError(
+      `Missing required fields: ${missingFields.join(", ")}`,
+    );
   }
 
   // Validated before taxonomy resolution, which can create master records.
@@ -921,36 +1135,55 @@ const createJobPostFromPayload = async ({ payload, employerId, userRole, actorId
 
   const normalizedContactEmail = normalizeEmail(contactEmail);
   if (!isValidEmailAddress(normalizedContactEmail)) {
-    throw new BadRequestError('Please enter a valid contact email address');
+    throw new BadRequestError("Please enter a valid contact email address");
   }
 
   if (!Array.isArray(qualification) || qualification.length === 0) {
-    throw new BadRequestError('At least one qualification is required');
+    throw new BadRequestError("At least one qualification is required");
   }
 
   if (!Array.isArray(skills) || skills.length === 0) {
-    throw new BadRequestError('At least one required skill is required');
+    throw new BadRequestError("At least one required skill is required");
   }
 
-  if (!location || !location.country || !Array.isArray(location.city) || location.city.length === 0 || !location.completeAddress) {
-    throw new BadRequestError('Complete location details are required (country, at least one city, completeAddress)');
+  if (
+    !location ||
+    !location.country ||
+    !Array.isArray(location.city) ||
+    location.city.length === 0 ||
+    !location.completeAddress
+  ) {
+    throw new BadRequestError(
+      "Complete location details are required (country, at least one city, completeAddress)",
+    );
   }
 
   const resolvedIndustryId = await resolveIndustryId(industry);
-  const resolvedFunctionalAreaIds = await resolveFunctionalAreaIds(functionalAreas, resolvedIndustryId);
-  const resolvedRoleId = await resolveRoleId(role, resolvedFunctionalAreaIds, actorId, collarCategory);
+  const resolvedFunctionalAreaIds = await resolveFunctionalAreaIds(
+    functionalAreas,
+    resolvedIndustryId,
+  );
+  const resolvedRoleId = await resolveRoleId(
+    role,
+    resolvedFunctionalAreaIds,
+    actorId,
+    collarCategory,
+  );
   const resolvedSkillIds = await resolveSkillIds(skills);
   if (resolvedSkillIds.length === 0) {
-    throw new BadRequestError('At least one required skill is required');
+    throw new BadRequestError("At least one required skill is required");
   }
 
   if (!positions || !positions.total || Number(positions.total) < 1) {
-    throw new BadRequestError('Positions must be at least 1');
+    throw new BadRequestError("Positions must be at least 1");
   }
 
-  const deadlineDate = applicationDeadline instanceof Date ? applicationDeadline : new Date(applicationDeadline);
+  const deadlineDate =
+    applicationDeadline instanceof Date
+      ? applicationDeadline
+      : new Date(applicationDeadline);
   if (Number.isNaN(deadlineDate.getTime())) {
-    throw new BadRequestError('Invalid application deadline');
+    throw new BadRequestError("Invalid application deadline");
   }
 
   const normalizedSalary = normalizeSalaryInput(salary);
@@ -969,7 +1202,7 @@ const createJobPostFromPayload = async ({ payload, employerId, userRole, actorId
     ...(normalizedSalary ? { salary: normalizedSalary } : {}),
     careerLevel,
     experience,
-    gender: gender || 'No Preference',
+    gender: gender || "No Preference",
     functionalAreas: resolvedFunctionalAreaIds,
     industry: resolvedIndustryId,
     role: resolvedRoleId,
@@ -987,7 +1220,7 @@ const createJobPostFromPayload = async ({ payload, employerId, userRole, actorId
       total: Number(positions.total),
       remaining: Number(positions.total),
     },
-    remoteWork: remoteWork || 'On-site',
+    remoteWork: remoteWork || "On-site",
     ...buildNewJobLifecycleFields({ requestedStatus, userRole, actorId }),
   });
 
@@ -995,6 +1228,7 @@ const createJobPostFromPayload = async ({ payload, employerId, userRole, actorId
   return newJobPost;
 };
 
+// getAdminAlertUsers operation.
 const getAdminAlertUsers = async () => {
   const recipientEmails = new Set();
 
@@ -1005,11 +1239,13 @@ const getAdminAlertUsers = async () => {
   const adminUsers = await User.find({
     isActive: true,
     $or: [
-      { role: 'hr-admin', status: 'approved' },
-      { role: 'superadmin' },
-      ...(SUPERADMIN_EMAIL ? [{ email: String(SUPERADMIN_EMAIL).trim().toLowerCase() }] : []),
+      { role: "hr-admin", status: "approved" },
+      { role: "superadmin" },
+      ...(SUPERADMIN_EMAIL
+        ? [{ email: String(SUPERADMIN_EMAIL).trim().toLowerCase() }]
+        : []),
     ],
-  }).select('_id name email role');
+  }).select("_id name email role");
 
   adminUsers.forEach((admin) => {
     if (admin?.email) {
@@ -1023,36 +1259,43 @@ const getAdminAlertUsers = async () => {
   };
 };
 
+// jobsController downloadBulkJobTemplate operation handler.
 jobsController.downloadBulkJobTemplate = async (req, res, next) => {
   try {
     const workbook = new ExcelJS.Workbook();
-    const worksheet = workbook.addWorksheet('Bulk Jobs');
+    const worksheet = workbook.addWorksheet("Bulk Jobs");
     worksheet.columns = BULK_JOB_TEMPLATE_COLUMNS;
     worksheet.addRow(BULK_JOB_SAMPLE_ROW);
 
     const headerRow = worksheet.getRow(1);
-    headerRow.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+    headerRow.font = { bold: true, color: { argb: "FFFFFFFF" } };
     headerRow.fill = {
-      type: 'pattern',
-      pattern: 'solid',
-      fgColor: { argb: 'FF1967D2' },
+      type: "pattern",
+      pattern: "solid",
+      fgColor: { argb: "FF1967D2" },
     };
-    headerRow.alignment = { vertical: 'middle', wrapText: true };
+    headerRow.alignment = { vertical: "middle", wrapText: true };
     headerRow.eachCell((cell) => {
       cell.border = {
-        top: { style: 'thin', color: { argb: 'FFC7D2FE' } },
-        left: { style: 'thin', color: { argb: 'FFC7D2FE' } },
-        bottom: { style: 'thin', color: { argb: 'FFC7D2FE' } },
-        right: { style: 'thin', color: { argb: 'FFC7D2FE' } },
+        top: { style: "thin", color: { argb: "FFC7D2FE" } },
+        left: { style: "thin", color: { argb: "FFC7D2FE" } },
+        bottom: { style: "thin", color: { argb: "FFC7D2FE" } },
+        right: { style: "thin", color: { argb: "FFC7D2FE" } },
       };
     });
 
-    worksheet.views = [{ state: 'frozen', ySplit: 1 }];
+    worksheet.views = [{ state: "frozen", ySplit: 1 }];
     worksheet.getRow(2).alignment = { wrapText: true };
-    worksheet.getColumn('applicationDeadline').numFmt = 'yyyy-mm-dd';
+    worksheet.getColumn("applicationDeadline").numFmt = "yyyy-mm-dd";
 
-    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    res.setHeader('Content-Disposition', 'attachment; filename=bulk-job-upload-format.xlsx');
+    res.setHeader(
+      "Content-Type",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    );
+    res.setHeader(
+      "Content-Disposition",
+      "attachment; filename=bulk-job-upload-format.xlsx",
+    );
     await workbook.xlsx.write(res);
     res.end();
   } catch (error) {
@@ -1060,51 +1303,61 @@ jobsController.downloadBulkJobTemplate = async (req, res, next) => {
   }
 };
 
+// jobsController bulkUploadJobPosts operation handler.
 jobsController.bulkUploadJobPosts = async (req, res, next) => {
   try {
     const file = req.file;
     if (!file?.buffer) {
-      throw new BadRequestError('Excel file is required');
+      throw new BadRequestError("Excel file is required");
     }
 
     const { id: loggedInUserId, role: userRole } = req.user;
-    let employerId = userRole === 'employer' ? getEffectiveEmployerId(req.user) : loggedInUserId;
+    let employerId =
+      userRole === "employer"
+        ? getEffectiveEmployerId(req.user)
+        : loggedInUserId;
 
-    if (['hr-admin', 'superadmin'].includes(userRole)) {
+    if (["hr-admin", "superadmin"].includes(userRole)) {
       if (!req.body.employerId) {
-        throw new BadRequestError('employerId is required for HR-Admin or Superadmin');
+        throw new BadRequestError(
+          "employerId is required for HR-Admin or Superadmin",
+        );
       }
       employerId = req.body.employerId;
     }
 
     if (!mongoose.Types.ObjectId.isValid(employerId)) {
-      throw new BadRequestError('Invalid employerId');
+      throw new BadRequestError("Invalid employerId");
     }
 
     const workbook = new ExcelJS.Workbook();
-    const fileName = String(file.originalname || '').toLowerCase();
+    const fileName = String(file.originalname || "").toLowerCase();
     let worksheet = null;
-    if (fileName.endsWith('.csv')) {
+    if (fileName.endsWith(".csv")) {
       worksheet = await workbook.csv.read(Readable.from(file.buffer));
     } else {
       await workbook.xlsx.load(file.buffer);
       worksheet = workbook.worksheets[0];
     }
-    if (!worksheet) throw new BadRequestError('Excel file has no worksheet');
+    if (!worksheet) throw new BadRequestError("Excel file has no worksheet");
 
     const headerRow = worksheet.getRow(1);
     const columnKeyByNumber = new Map();
     headerRow.eachCell((cell, colNumber) => {
-      const key = BULK_HEADER_KEY_MAP.get(normalizeHeaderKey(getCellText(cell)));
+      const key = BULK_HEADER_KEY_MAP.get(
+        normalizeHeaderKey(getCellText(cell)),
+      );
       if (key) columnKeyByNumber.set(colNumber, key);
     });
 
-    const missingTemplateColumns = BULK_JOB_TEMPLATE_COLUMNS
-      .filter((column) => !Array.from(columnKeyByNumber.values()).includes(column.key))
-      .map((column) => column.header);
+    const missingTemplateColumns = BULK_JOB_TEMPLATE_COLUMNS.filter(
+      (column) => !Array.from(columnKeyByNumber.values()).includes(column.key),
+    ).map((column) => column.header);
 
     if (missingTemplateColumns.length) {
-      throw new BadRequestError(`Invalid template. Missing columns: ${missingTemplateColumns.join(', ')}`);
+      throw new BadRequestError(
+        `Invalid template. Missing columns: ${missingTemplateColumns.join(", ")}`,
+      );
     }
 
     const parsedRows = [];
@@ -1114,7 +1367,10 @@ jobsController.bulkUploadJobPosts = async (req, res, next) => {
       let hasValue = false;
       for (const [colNumber, key] of columnKeyByNumber.entries()) {
         const cell = row.getCell(colNumber);
-        item[key] = key === 'applicationDeadline' ? getCellDate(cell) || getCellText(cell) : getCellText(cell);
+        item[key] =
+          key === "applicationDeadline"
+            ? getCellDate(cell) || getCellText(cell)
+            : getCellText(cell);
         if (toSafeString(item[key])) hasValue = true;
       }
       if (hasValue) parsedRows.push(item);
@@ -1125,12 +1381,12 @@ jobsController.bulkUploadJobPosts = async (req, res, next) => {
 
     for (const row of parsedRows) {
       const serialText = toSafeString(row.serialNumber);
-      if (serialText.toUpperCase() === 'EX') continue;
+      if (serialText.toUpperCase() === "EX") continue;
 
       if (!/^\d+$/.test(serialText)) {
         serialErrors.push({
           rowNumber: row.rowNumber,
-          message: 'S.No is mandatory and must be a number like 1, 2, 3',
+          message: "S.No is mandatory and must be a number like 1, 2, 3",
         });
         continue;
       }
@@ -1153,10 +1409,15 @@ jobsController.bulkUploadJobPosts = async (req, res, next) => {
     }
 
     if (!jobRows.length) {
-      throw new BadRequestError('Excel file does not contain any job rows');
+      throw new BadRequestError("Excel file does not contain any job rows");
     }
 
-    const canPostByPlan = await ensureBulkJobPlanLimit(req, res, employerId, jobRows.length);
+    const canPostByPlan = await ensureBulkJobPlanLimit(
+      req,
+      res,
+      employerId,
+      jobRows.length,
+    );
     if (!canPostByPlan) return;
 
     const createdJobs = [];
@@ -1183,7 +1444,7 @@ jobsController.bulkUploadJobPosts = async (req, res, next) => {
       } catch (error) {
         failedRows.push({
           rowNumber: row.rowNumber,
-          message: error.message || 'Failed to create job',
+          message: error.message || "Failed to create job",
         });
       }
     }
@@ -1193,20 +1454,27 @@ jobsController.bulkUploadJobPosts = async (req, res, next) => {
     // list, and admin uploads (Drafts awaiting approval), Draft / Closed rows and
     // past-deadline rows are skipped. Fire-and-forget through the existing
     // helper, so a Google outage cannot fail the upload.
-    const liveJobPosts = createdJobPosts.filter((jobPost) => isPubliclyIndexable(jobPost));
+    const liveJobPosts = createdJobPosts.filter((jobPost) =>
+      isPubliclyIndexable(jobPost),
+    );
     liveJobPosts
       .slice(0, BULK_INDEXING_NOTIFY_LIMIT)
-      .forEach((jobPost) => notifyJobPublished(jobPost, 'bulk-upload'));
+      .forEach((jobPost) => notifyJobPublished(jobPost, "bulk-upload"));
 
     if (liveJobPosts.length > BULK_INDEXING_NOTIFY_LIMIT) {
       console.warn(
         `[INDEXING] Bulk upload created ${liveJobPosts.length} live job(s); URL_UPDATED sent for the first ` +
-        `${BULK_INDEXING_NOTIFY_LIMIT} only (Indexing API quota). The rest remain in the sitemap and can be ` +
-        'submitted with POST /api/v1/indexing/reindex.'
+          `${BULK_INDEXING_NOTIFY_LIMIT} only (Indexing API quota). The rest remain in the sitemap and can be ` +
+          "submitted with POST /api/v1/indexing/reindex.",
       );
     }
 
-    const status = createdJobs.length && failedRows.length ? 207 : createdJobs.length ? 201 : 400;
+    const status =
+      createdJobs.length && failedRows.length
+        ? 207
+        : createdJobs.length
+          ? 201
+          : 400;
     return res.status(status).json({
       success: createdJobs.length > 0 && failedRows.length === 0,
       partialSuccess: createdJobs.length > 0 && failedRows.length > 0,
@@ -1229,9 +1497,9 @@ jobsController.bulkUploadJobPosts = async (req, res, next) => {
  * @param {Object} res - Response object to send back the result
  * @param {Function} next - Next middleware function
  */
+// jobsController createJobPost operation handler.
 jobsController.createJobPost = async (req, res, next) => {
   try {
-
     // Extract employer ID from authenticated user
     const { id: loggedInUserId, role: userRole } = req.user;
 
@@ -1243,33 +1511,48 @@ jobsController.createJobPost = async (req, res, next) => {
      * superadmin   → must pass employerId
      */
 
-    let employerId = userRole === 'employer' ? getEffectiveEmployerId(req.user) : loggedInUserId;
+    let employerId =
+      userRole === "employer"
+        ? getEffectiveEmployerId(req.user)
+        : loggedInUserId;
 
     // For hr-admin and superadmin, employerId must be provided in body
-    if (['hr-admin', 'superadmin'].includes(userRole)) {
+    if (["hr-admin", "superadmin"].includes(userRole)) {
       if (!req.body.employerId) {
-        throw new BadRequestError('employerId is required for HR-Admin or Superadmin');
+        throw new BadRequestError(
+          "employerId is required for HR-Admin or Superadmin",
+        );
       }
       employerId = req.body.employerId;
     }
 
     if (!mongoose.Types.ObjectId.isValid(employerId)) {
-      throw new BadRequestError('Invalid employerId');
+      throw new BadRequestError("Invalid employerId");
     }
 
-    const canPostByPlan = await requireEmployerJobPostLimit(req, res, employerId);
+    const canPostByPlan = await requireEmployerJobPostLimit(
+      req,
+      res,
+      employerId,
+    );
     if (!canPostByPlan) return;
 
     /**
      * Validate company profile
      */
-    const companyProfileDoc = await CompanyProfile.findOne({ employer: employerId });
+    const companyProfileDoc = await CompanyProfile.findOne({
+      employer: employerId,
+    });
     if (!companyProfileDoc) {
-      throw new NotFoundError('Company profile not found for this employer, Please create a company profile first.');
+      throw new NotFoundError(
+        "Company profile not found for this employer, Please create a company profile first.",
+      );
     }
 
-    if (companyProfileDoc.status !== 'approved') {
-      throw new ForbiddenError('Company profile must be approved before posting jobs');
+    if (companyProfileDoc.status !== "approved") {
+      throw new ForbiddenError(
+        "Company profile must be approved before posting jobs",
+      );
     }
 
     const {
@@ -1300,13 +1583,27 @@ jobsController.createJobPost = async (req, res, next) => {
 
     // Validate required fields
     const requiredFields = [
-      'title', 'description', 'contactEmail', 'jobType',
-      'offeredSalary', 'careerLevel', 'experience', 'skills', 'qualification',
-      'applicationDeadline', 'positions', 'location', 'functionalAreas', 'collarCategory'
+      "title",
+      "description",
+      "contactEmail",
+      "jobType",
+      "offeredSalary",
+      "careerLevel",
+      "experience",
+      "skills",
+      "qualification",
+      "applicationDeadline",
+      "positions",
+      "location",
+      "functionalAreas",
+      "collarCategory",
     ];
-    const missingFields = requiredFields.filter(field => !req.body[field]);
+    // missingFields operation.
+    const missingFields = requiredFields.filter((field) => !req.body[field]);
     if (missingFields.length > 0) {
-      throw new BadRequestError(`Missing required fields: ${missingFields.join(', ')}`);
+      throw new BadRequestError(
+        `Missing required fields: ${missingFields.join(", ")}`,
+      );
     }
 
     // Respect the requested lifecycle status (the post-job forms offer Draft /
@@ -1316,23 +1613,31 @@ jobsController.createJobPost = async (req, res, next) => {
 
     const normalizedContactEmail = normalizeEmail(contactEmail);
     if (!isValidEmailAddress(normalizedContactEmail)) {
-      throw new BadRequestError('Please enter a valid contact email address');
+      throw new BadRequestError("Please enter a valid contact email address");
     }
 
     // console.log("Creating job post with data:", req.body);
 
     if (!Array.isArray(qualification) || qualification.length === 0) {
-      throw new BadRequestError('At least one qualification is required (must be an array)');
+      throw new BadRequestError(
+        "At least one qualification is required (must be an array)",
+      );
     }
 
     if (!Array.isArray(skills) || skills.length === 0) {
-      throw new BadRequestError('At least one required skill is required');
+      throw new BadRequestError("At least one required skill is required");
     }
 
-   // Validate location object (Ensuring city is an array and not empty)
-    if ( !location || !location.country || !Array.isArray(location.city) || location.city.length === 0 || !location.completeAddress) {
+    // Validate location object (Ensuring city is an array and not empty)
+    if (
+      !location ||
+      !location.country ||
+      !Array.isArray(location.city) ||
+      location.city.length === 0 ||
+      !location.completeAddress
+    ) {
       throw new BadRequestError(
-        'Complete location details are required (country, at least one city, completeAddress)'
+        "Complete location details are required (country, at least one city, completeAddress)",
       );
     }
 
@@ -1343,30 +1648,36 @@ jobsController.createJobPost = async (req, res, next) => {
     // }
 
     const resolvedIndustryId = await resolveIndustryId(industry);
-    const resolvedFunctionalAreaIds = await resolveFunctionalAreaIds(functionalAreas, resolvedIndustryId);
-    const resolvedRoleId = await resolveRoleId(role, resolvedFunctionalAreaIds, req.user.id, collarCategory);
+    const resolvedFunctionalAreaIds = await resolveFunctionalAreaIds(
+      functionalAreas,
+      resolvedIndustryId,
+    );
+    const resolvedRoleId = await resolveRoleId(
+      role,
+      resolvedFunctionalAreaIds,
+      req.user.id,
+      collarCategory,
+    );
     const resolvedSkillIds = await resolveSkillIds(skills);
     if (resolvedSkillIds.length === 0) {
-      throw new BadRequestError('At least one required skill is required');
+      throw new BadRequestError("At least one required skill is required");
     }
 
     if (!COLLAR_CATEGORIES.includes(collarCategory)) {
-      throw new BadRequestError('Invalid collar category');
+      throw new BadRequestError("Invalid collar category");
     }
 
-   if (!positions || !positions.total || Number(positions.total) < 1) {
-      throw new BadRequestError('Positions must be at least 1');
+    if (!positions || !positions.total || Number(positions.total) < 1) {
+      throw new BadRequestError("Positions must be at least 1");
     }
 
     // Optional structured salary (validated; undefined when not usable)
     const normalizedSalary = normalizeSalaryInput(salary);
 
-
     // Validate companyProfile if provided explicitly
     if (companyProfile && !mongoose.Types.ObjectId.isValid(companyProfile)) {
-      throw new BadRequestError('Invalid companyProfile ID');
+      throw new BadRequestError("Invalid companyProfile ID");
     }
-
 
     // Validate skills
     // if (skills && Array.isArray(skills)) {
@@ -1390,13 +1701,13 @@ jobsController.createJobPost = async (req, res, next) => {
       }
     }
 
-    const isPostedByAdmin = ['hr-admin', 'superadmin'].includes(userRole);
+    const isPostedByAdmin = ["hr-admin", "superadmin"].includes(userRole);
 
     // Create new job post
     const newJobPost = new JobPost({
       jobId: await generateUniqueJobId(),
-      employer: employerId,        // the actual company owner
-      postedBy: req.user.id,           // who is posting (employer or hr-admin)
+      employer: employerId, // the actual company owner
+      postedBy: req.user.id, // who is posting (employer or hr-admin)
       companyProfile: companyProfile || companyProfileDoc._id, // Use provided ID or default to employer’s profile
       title,
       description,
@@ -1408,7 +1719,7 @@ jobsController.createJobPost = async (req, res, next) => {
       ...(normalizedSalary ? { salary: normalizedSalary } : {}),
       careerLevel,
       experience,
-      gender: gender || 'No Preference',
+      gender: gender || "No Preference",
       functionalAreas: resolvedFunctionalAreaIds,
       industry: resolvedIndustryId,
       role: resolvedRoleId,
@@ -1426,10 +1737,14 @@ jobsController.createJobPost = async (req, res, next) => {
         total: Number(positions.total),
         remaining: Number(positions.total),
       },
-      remoteWork: remoteWork || 'On-site', // Default to On-site
+      remoteWork: remoteWork || "On-site", // Default to On-site
       // ONE authoritative status: admin posts start as a Draft awaiting employer
       // approval; employers get the status they requested.
-      ...buildNewJobLifecycleFields({ requestedStatus, userRole, actorId: req.user.id }),
+      ...buildNewJobLifecycleFields({
+        requestedStatus,
+        userRole,
+        actorId: req.user.id,
+      }),
     });
 
     await newJobPost.save();
@@ -1438,61 +1753,70 @@ jobsController.createJobPost = async (req, res, next) => {
     // written by the model's pre-save hook is available; admin notifications link
     // straight to the live job rather than to a dashboard listing.
     const publicJobPath = buildPublicJobPath(newJobPost);
-    const publicJobUrl = buildPublicJobUrl(newJobPost, process.env.FRONTEND_URL);
+    const publicJobUrl = buildPublicJobUrl(
+      newJobPost,
+      process.env.FRONTEND_URL,
+    );
 
     // Tell Google about the new JobPosting page. Fire-and-forget by design:
     // notifyJobPublished() never throws and never awaits the round trip, so a
     // slow or unavailable Indexing API cannot delay or fail job creation. It
     // self-skips when the job is not a live public page.
-    notifyJobPublished(newJobPost, 'create');
+    notifyJobPublished(newJobPost, "create");
     const populatedJobForEmail = await JobPost.findById(newJobPost._id)
-      .populate('functionalAreas', 'name')
-      .populate('industry', 'name')
-      .populate('role', 'name')
+      .populate("functionalAreas", "name")
+      .populate("industry", "name")
+      .populate("role", "name")
       .lean();
 
     const adminRecipients = await getAdminAlertUsers();
     const recipients = adminRecipients.emails;
-    const actor = await User.findById(req.user.id).select('name email role');
+    const actor = await User.findById(req.user.id).select("name email role");
     const actorLabel =
       actor?.email ||
-      (actor?.role === 'superadmin' ? 'Super Admin' : actor?.role === 'hr-admin' ? 'HR Admin' : 'Employer');
+      (actor?.role === "superadmin"
+        ? "Super Admin"
+        : actor?.role === "hr-admin"
+          ? "HR Admin"
+          : "Employer");
 
     if (recipients.length) {
       console.log(
-        `[JOB_POST_ADMIN_ALERT] Triggered for job="${newJobPost.title}" (${newJobPost._id}) | postedByRole=${userRole || 'employer'} | recipients=${recipients.join(', ')}`
+        `[JOB_POST_ADMIN_ALERT] Triggered for job="${newJobPost.title}" (${newJobPost._id}) | postedByRole=${userRole || "employer"} | recipients=${recipients.join(", ")}`,
       );
 
       const emailResults = await Promise.allSettled(
         recipients.map((recipient) =>
           sendSuperadminAlertEmail({
             superadminEmail: recipient,
-            eventType: 'job_posted',
+            eventType: "job_posted",
             userEmail: newJobPost.contactEmail,
-            userRole: userRole || 'employer',
+            userRole: userRole || "employer",
             message: `Job "${newJobPost.title}" posted for ${companyProfileDoc.companyName} by ${actorLabel}`,
             actorEmail: actorLabel,
             dashboardLink: `${process.env.FRONTEND_URL}/super-admin-dashboard/manage-jobs`,
-          })
-        )
+          }),
+        ),
       );
 
       emailResults.forEach((result, index) => {
         const recipient = recipients[index];
-        if (result.status === 'fulfilled') {
-          console.log(`[JOB_POST_ADMIN_ALERT] Sent successfully -> ${recipient}`);
+        if (result.status === "fulfilled") {
+          console.log(
+            `[JOB_POST_ADMIN_ALERT] Sent successfully -> ${recipient}`,
+          );
         } else {
           console.error(
             `[JOB_POST_ADMIN_ALERT] Failed -> ${recipient}:`,
-            result.reason?.message || result.reason || 'Unknown error'
+            result.reason?.message || result.reason || "Unknown error",
           );
         }
       });
 
       const adminNotificationPayload = {
         ...notificationPresets.emailUpdate(
-          'New Job Posted',
-          `A new job, "${newJobPost.title}", was posted for ${companyProfileDoc.companyName} by ${actorLabel}.`
+          "New Job Posted",
+          `A new job, "${newJobPost.title}", was posted for ${companyProfileDoc.companyName} by ${actorLabel}.`,
         ),
         jobPost: newJobPost._id,
         actionUrl: publicJobPath,
@@ -1500,8 +1824,12 @@ jobsController.createJobPost = async (req, res, next) => {
 
       await Promise.allSettled(
         adminRecipients.users.map((adminUser) =>
-          createNotification(adminUser._id, 'email_update', adminNotificationPayload)
-        )
+          createNotification(
+            adminUser._id,
+            "email_update",
+            adminNotificationPayload,
+          ),
+        ),
       );
 
       await sendPushToUsers(
@@ -1511,25 +1839,25 @@ jobsController.createJobPost = async (req, res, next) => {
           body: adminNotificationPayload.description,
           link: publicJobUrl,
           data: {
-            type: 'job_posted',
+            type: "job_posted",
             jobPostId: newJobPost._id,
             actionUrl: adminNotificationPayload.actionUrl,
           },
-        }
+        },
       );
     } else {
       console.warn(
-        `[JOB_POST_ADMIN_ALERT] Skipped for job="${newJobPost.title}" (${newJobPost._id}) because no recipients were found`
+        `[JOB_POST_ADMIN_ALERT] Skipped for job="${newJobPost.title}" (${newJobPost._id}) because no recipients were found`,
       );
     }
 
-    if (userRole === 'employer' && actor?.email) {
+    if (userRole === "employer" && actor?.email) {
       console.log(
-        `[JOB_POST_EMPLOYER_CONFIRMATION] Triggered for job="${newJobPost.title}" (${newJobPost._id}) -> ${actor.email}`
+        `[JOB_POST_EMPLOYER_CONFIRMATION] Triggered for job="${newJobPost.title}" (${newJobPost._id}) -> ${actor.email}`,
       );
       await sendEmployerJobPostedEmail({
         recipient: actor.email,
-        employerName: actor?.name || 'Employer',
+        employerName: actor?.name || "Employer",
         jobTitle: newJobPost.title,
         companyName: companyProfileDoc.companyName,
         dashboardLink: `${process.env.FRONTEND_URL}/employers-dashboard/manage-jobs`,
@@ -1538,32 +1866,38 @@ jobsController.createJobPost = async (req, res, next) => {
       });
       const employerNotificationPayload = {
         ...notificationPresets.emailUpdate(
-          'Job Posted Successfully',
-          `Your job "${newJobPost.title}" has been posted and is now live.`
+          "Job Posted Successfully",
+          `Your job "${newJobPost.title}" has been posted and is now live.`,
         ),
         jobPost: newJobPost._id,
-        actionUrl: '/employers-dashboard/manage-jobs',
+        actionUrl: "/employers-dashboard/manage-jobs",
       };
-      await createNotification(actor._id, 'email_update', employerNotificationPayload);
+      await createNotification(
+        actor._id,
+        "email_update",
+        employerNotificationPayload,
+      );
       await sendPushToUsers([actor._id], {
         title: employerNotificationPayload.title,
         body: employerNotificationPayload.description,
         link: `${process.env.FRONTEND_URL}/employers-dashboard/manage-jobs`,
         data: {
-          type: 'job_posted',
+          type: "job_posted",
           jobPostId: newJobPost._id,
           actionUrl: employerNotificationPayload.actionUrl,
         },
       });
       console.log(
-        `[JOB_POST_EMPLOYER_CONFIRMATION] Completed for job="${newJobPost.title}" (${newJobPost._id}) -> ${actor.email}`
+        `[JOB_POST_EMPLOYER_CONFIRMATION] Completed for job="${newJobPost.title}" (${newJobPost._id}) -> ${actor.email}`,
       );
-    } else if (userRole === 'employer') {
+    } else if (userRole === "employer") {
       console.warn(
-        `[JOB_POST_EMPLOYER_CONFIRMATION] Skipped for job="${newJobPost.title}" (${newJobPost._id}) because employer email not found`
+        `[JOB_POST_EMPLOYER_CONFIRMATION] Skipped for job="${newJobPost.title}" (${newJobPost._id}) because employer email not found`,
       );
-    } else if (['hr-admin', 'superadmin'].includes(userRole)) {
-      const selectedEmployer = await User.findById(employerId).select('name email contactEmail isSystemGeneratedEmail');
+    } else if (["hr-admin", "superadmin"].includes(userRole)) {
+      const selectedEmployer = await User.findById(employerId).select(
+        "name email contactEmail isSystemGeneratedEmail",
+      );
       const employerEmailRecipients = new Set();
 
       if (selectedEmployer?.isSystemGeneratedEmail) {
@@ -1577,32 +1911,41 @@ jobsController.createJobPost = async (req, res, next) => {
       const employerRecipients = Array.from(employerEmailRecipients);
       if (employerRecipients.length) {
         console.log(
-          `[JOB_POST_ADMIN_EMPLOYER_NOTICE] Triggered for job="${newJobPost.title}" (${newJobPost._id}) -> ${employerRecipients.join(', ')}`
+          `[JOB_POST_ADMIN_EMPLOYER_NOTICE] Triggered for job="${newJobPost.title}" (${newJobPost._id}) -> ${employerRecipients.join(", ")}`,
         );
 
         const employerEmailResults = await Promise.allSettled(
           employerRecipients.map((recipient) =>
             sendEmployerJobPostedEmail({
               recipient,
-              employerName: selectedEmployer?.name || companyProfileDoc.companyName || 'Employer',
+              employerName:
+                selectedEmployer?.name ||
+                companyProfileDoc.companyName ||
+                "Employer",
               jobTitle: newJobPost.title,
               companyName: companyProfileDoc.companyName,
               dashboardLink: `${process.env.FRONTEND_URL}/employers-dashboard/manage-jobs`,
-              jobDetailsLink: buildPublicJobLink(populatedJobForEmail || newJobPost),
+              jobDetailsLink: buildPublicJobLink(
+                populatedJobForEmail || newJobPost,
+              ),
               postedByAdmin: true,
-              jobDetails: buildEmailJobDetails(populatedJobForEmail || newJobPost),
-            })
-          )
+              jobDetails: buildEmailJobDetails(
+                populatedJobForEmail || newJobPost,
+              ),
+            }),
+          ),
         );
 
         employerEmailResults.forEach((result, index) => {
           const recipient = employerRecipients[index];
-          if (result.status === 'fulfilled') {
-            console.log(`[JOB_POST_ADMIN_EMPLOYER_NOTICE] Sent successfully -> ${recipient}`);
+          if (result.status === "fulfilled") {
+            console.log(
+              `[JOB_POST_ADMIN_EMPLOYER_NOTICE] Sent successfully -> ${recipient}`,
+            );
           } else {
             console.error(
               `[JOB_POST_ADMIN_EMPLOYER_NOTICE] Failed -> ${recipient}:`,
-              result.reason?.message || result.reason || 'Unknown error'
+              result.reason?.message || result.reason || "Unknown error",
             );
           }
         });
@@ -1610,19 +1953,23 @@ jobsController.createJobPost = async (req, res, next) => {
         if (selectedEmployer?._id) {
           const employerNotificationPayload = {
             ...notificationPresets.emailUpdate(
-              'Job Approval Required',
-              `Coimbatore Jobs administration prepared "${newJobPost.title}" for ${companyProfileDoc.companyName}. Please accept or ignore it in Manage Jobs.`
+              "Job Approval Required",
+              `Coimbatore Jobs administration prepared "${newJobPost.title}" for ${companyProfileDoc.companyName}. Please accept or ignore it in Manage Jobs.`,
             ),
             jobPost: newJobPost._id,
-            actionUrl: '/employers-dashboard/manage-jobs',
+            actionUrl: "/employers-dashboard/manage-jobs",
           };
-          await createNotification(selectedEmployer._id, 'email_update', employerNotificationPayload);
+          await createNotification(
+            selectedEmployer._id,
+            "email_update",
+            employerNotificationPayload,
+          );
           await sendPushToUsers([selectedEmployer._id], {
             title: employerNotificationPayload.title,
             body: employerNotificationPayload.description,
             link: `${process.env.FRONTEND_URL}/employers-dashboard/manage-jobs`,
             data: {
-              type: 'job_approval_required',
+              type: "job_approval_required",
               jobPostId: newJobPost._id,
               actionUrl: employerNotificationPayload.actionUrl,
             },
@@ -1630,7 +1977,7 @@ jobsController.createJobPost = async (req, res, next) => {
         }
       } else {
         console.warn(
-          `[JOB_POST_ADMIN_EMPLOYER_NOTICE] Skipped for job="${newJobPost.title}" (${newJobPost._id}) because selected employer/company email was not found`
+          `[JOB_POST_ADMIN_EMPLOYER_NOTICE] Skipped for job="${newJobPost.title}" (${newJobPost._id}) because selected employer/company email was not found`,
         );
       }
     }
@@ -1638,8 +1985,8 @@ jobsController.createJobPost = async (req, res, next) => {
     return res.status(201).json({
       success: true,
       message: isPostedByAdmin
-        ? 'Job post created and sent to employer for approval'
-        : 'Job post created successfully',
+        ? "Job post created and sent to employer for approval"
+        : "Job post created successfully",
       jobPost: newJobPost,
     });
   } catch (error) {
@@ -1647,21 +1994,20 @@ jobsController.createJobPost = async (req, res, next) => {
   }
 };
 
-
-
 /**
  * Fetches a list of job posts, filtered by employer for non-superadmins
  * @param {Object} req - Request object
  * @param {Object} res - Response object
  * @param {Function} next - Next middleware function
  */
+// jobsController getJobPosts operation handler.
 jobsController.getJobPosts = async (req, res, next) => {
   try {
-    const { role: userRole, id: userId } = req.user; 
+    const { role: userRole, id: userId } = req.user;
     const {
-      scope = 'all', // hr-admin: assigned | all
-      status = 'All',
-      search = '',
+      scope = "all", // hr-admin: assigned | all
+      status = "All",
+      search = "",
     } = req.query;
 
     // Build base query
@@ -1669,37 +2015,46 @@ jobsController.getJobPosts = async (req, res, next) => {
     const now = new Date();
 
     // Restrict to employer's own job posts unless superadmin, hr-admin
-    if (userRole === 'employer') {
+    if (userRole === "employer") {
       // Employer → jobs of their company
       query.employer = userId;
     }
 
-    if (userRole === 'hr-admin' || userRole === 'superadmin') {
-      if (scope === 'assigned') {
+    if (userRole === "hr-admin" || userRole === "superadmin") {
+      if (scope === "assigned") {
         // Assigned scope:
         // hr-admin/superadmin -> employers assigned to any HR admin,
         // admin-created employers, and jobs posted directly by admins.
         let assignedEmployerIds = [];
 
-        const hrAdmins = await User.find({ role: 'hr-admin', isActive: true }).select('employerIds');
+        const hrAdmins = await User.find({
+          role: "hr-admin",
+          isActive: true,
+        }).select("employerIds");
         assignedEmployerIds = [
           ...new Set(
-            hrAdmins.flatMap((hr) => (hr.employerIds || []).map((id) => id.toString()))
+            hrAdmins.flatMap((hr) =>
+              (hr.employerIds || []).map((id) => id.toString()),
+            ),
           ),
         ];
 
         const adminUsers = await User.find({
-          role: { $in: ['hr-admin', 'superadmin'] },
+          role: { $in: ["hr-admin", "superadmin"] },
           isActive: true,
-        }).select('_id');
+        }).select("_id");
+        // adminUserIds operation.
         const adminUserIds = adminUsers.map((admin) => admin._id);
 
         const createdEmployers = await User.find({
-          role: 'employer',
+          role: "employer",
           createdBy: { $in: adminUserIds },
           isDeleted: { $ne: true },
-        }).select('_id');
-        const createdEmployerIds = createdEmployers.map((u) => u._id.toString());
+        }).select("_id");
+        // createdEmployerIds operation.
+        const createdEmployerIds = createdEmployers.map((u) =>
+          u._id.toString(),
+        );
 
         const effectiveEmployerIds = [
           ...new Set([...assignedEmployerIds, ...createdEmployerIds]),
@@ -1723,41 +2078,51 @@ jobsController.getJobPosts = async (req, res, next) => {
     // HR-Admin (all scope) and Superadmin: see ALL jobs including expired
     // Employers: see only their own jobs (including expired)
     // Candidates/Public: see only active, non-expired jobs
-    if (userRole !== 'hr-admin' && userRole !== 'superadmin') {
+    if (userRole !== "hr-admin" && userRole !== "superadmin") {
       // For candidates/public: exclude expired jobs
-      if (userRole !== 'employer') {
+      if (userRole !== "employer") {
         query.applicationDeadline = { $gte: now };
       }
     }
 
-    if (status && status !== 'All') {
+    if (status && status !== "All") {
       query.status = status;
     }
 
     // Candidates may use this authenticated list route, but approval-pending
     // admin posts remain private until explicitly accepted.
-    if (userRole === 'candidate') query = publicJobApprovalFilter(query);
+    if (userRole === "candidate") query = publicJobApprovalFilter(query);
 
     // Query and populate related company profile (only name and logo)
     const jobPosts = await JobPost.find(query)
-      .populate('companyProfile', 'companyName logo email publicPhone phone')
-      .populate('employer', 'name role email')
-      .populate('postedBy', 'name role email')
-      .populate('functionalAreas', 'name slug')
-      .populate('industry', 'name slug')
-      .populate('role', 'name slug defaultCollarCategory')
-      .populate('skills', 'name')
-      .select('employer companyProfile title location applicantCount status jobApprovalStatus jobApprovalRequestedAt jobApprovalRespondedAt jobApprovalRespondedBy closedAt closedBy closedByRole candidateSelectionSource candidateSelectionSourceUpdatedAt candidateSelectionSourceUpdatedBy createdAt applicationDeadline postedBy slug salary offeredSalary')
-      .select('jobId employer companyProfile title location applicantCount status jobApprovalStatus jobApprovalRequestedAt jobApprovalRespondedAt jobApprovalRespondedBy closedAt closedBy closedByRole candidateSelectionSource candidateSelectionSourceUpdatedAt candidateSelectionSourceUpdatedBy createdAt applicationDeadline postedBy')
-      .sort({ createdAt: -1 });  // Most recent first
+      .populate("companyProfile", "companyName logo email publicPhone phone")
+      .populate("employer", "name role email")
+      .populate("postedBy", "name role email")
+      .populate("functionalAreas", "name slug")
+      .populate("industry", "name slug")
+      .populate("role", "name slug defaultCollarCategory")
+      .populate("skills", "name")
+      .select(
+        "employer companyProfile title location applicantCount status jobApprovalStatus jobApprovalRequestedAt jobApprovalRespondedAt jobApprovalRespondedBy closedAt closedBy closedByRole candidateSelectionSource candidateSelectionSourceUpdatedAt candidateSelectionSourceUpdatedBy createdAt applicationDeadline postedBy slug salary offeredSalary",
+      )
+      .select(
+        "jobId employer companyProfile title location applicantCount status jobApprovalStatus jobApprovalRequestedAt jobApprovalRespondedAt jobApprovalRespondedBy closedAt closedBy closedByRole candidateSelectionSource candidateSelectionSourceUpdatedAt candidateSelectionSourceUpdatedBy createdAt applicationDeadline postedBy",
+      )
+      .sort({ createdAt: -1 }); // Most recent first
     await ensureJobIds(jobPosts);
 
-    const normalizedSearch = String(search || '').trim().toLowerCase();
+    const normalizedSearch = String(search || "")
+      .trim()
+      .toLowerCase();
     const filteredJobPosts = normalizedSearch
       ? jobPosts.filter((job) => {
-          const title = String(job.title || '').toLowerCase();
-          const companyName = String(job.companyProfile?.companyName || '').toLowerCase();
-          const companyEmail = String(job.companyProfile?.email || '').toLowerCase();
+          const title = String(job.title || "").toLowerCase();
+          const companyName = String(
+            job.companyProfile?.companyName || "",
+          ).toLowerCase();
+          const companyEmail = String(
+            job.companyProfile?.email || "",
+          ).toLowerCase();
           return (
             title.includes(normalizedSearch) ||
             companyName.includes(normalizedSearch) ||
@@ -1767,6 +2132,7 @@ jobsController.getJobPosts = async (req, res, next) => {
       : jobPosts;
 
     const monthKey = getIstMonthKey();
+    // filteredJobIds operation.
     const filteredJobIds = filteredJobPosts.map((job) => job._id);
     const downloadUsageAgg = filteredJobIds.length
       ? await EmployerResumeDownloadLog.aggregate([
@@ -1778,7 +2144,7 @@ jobsController.getJobPosts = async (req, res, next) => {
           },
           {
             $group: {
-              _id: '$jobPost',
+              _id: "$jobPost",
               downloadsUsed: { $sum: 1 },
             },
           },
@@ -1786,7 +2152,10 @@ jobsController.getJobPosts = async (req, res, next) => {
       : [];
 
     const downloadUsageMap = new Map(
-      downloadUsageAgg.map((item) => [String(item._id), Number(item.downloadsUsed || 0)])
+      downloadUsageAgg.map((item) => [
+        String(item._id),
+        Number(item.downloadsUsed || 0),
+      ]),
     );
 
     const applicationReleaseAgg = filteredJobIds.length
@@ -1794,13 +2163,13 @@ jobsController.getJobPosts = async (req, res, next) => {
           { $match: { jobPost: { $in: filteredJobIds } } },
           {
             $group: {
-              _id: '$jobPost',
+              _id: "$jobPost",
               totalApplications: { $sum: 1 },
               releasedApplications: {
-                $sum: { $cond: [{ $eq: ['$releasedToEmployer', true] }, 1, 0] },
+                $sum: { $cond: [{ $eq: ["$releasedToEmployer", true] }, 1, 0] },
               },
               pendingReleaseApplications: {
-                $sum: { $cond: [{ $eq: ['$releasedToEmployer', true] }, 0, 1] },
+                $sum: { $cond: [{ $eq: ["$releasedToEmployer", true] }, 0, 1] },
               },
             },
           },
@@ -1808,22 +2177,30 @@ jobsController.getJobPosts = async (req, res, next) => {
       : [];
 
     const applicationReleaseMap = new Map(
-      applicationReleaseAgg.map((item) => [String(item._id), item])
+      applicationReleaseAgg.map((item) => [String(item._id), item]),
     );
 
     let employerResumeUsage = null;
     let employerResumeFeature = {
       enabled: true,
       limit: MONTHLY_RESUME_LIMIT,
-      cycle: 'Monthly',
+      cycle: "Monthly",
     };
 
-    if (userRole === 'employer') {
+    if (userRole === "employer") {
       const plan = await resolveEmployerPlan(userId);
-      employerResumeFeature = getFeatureLimit(plan, 'resumeDownloads', 'resumeLimit');
-      employerResumeUsage = await getEmployerResumeDownloadUsage(userId, employerResumeFeature.cycle);
+      employerResumeFeature = getFeatureLimit(
+        plan,
+        "resumeDownloads",
+        "resumeLimit",
+      );
+      employerResumeUsage = await getEmployerResumeDownloadUsage(
+        userId,
+        employerResumeFeature.cycle,
+      );
     }
 
+    // jobPostsWithDownloadUsage operation.
     const jobPostsWithDownloadUsage = filteredJobPosts.map((job) => {
       const jobDownloadsUsed = downloadUsageMap.get(String(job._id)) || 0;
       const downloadsUsed = employerResumeUsage?.total ?? jobDownloadsUsed;
@@ -1831,32 +2208,43 @@ jobsController.getJobPosts = async (req, res, next) => {
       const jobWithCurrentCollar = applyCurrentRoleCollarCategory(job);
       const releaseStats = applicationReleaseMap.get(String(job._id)) || {};
       const totalApplications = Number(releaseStats.totalApplications || 0);
-      const releasedApplications = Number(releaseStats.releasedApplications || 0);
-      const pendingReleaseApplications = Number(releaseStats.pendingReleaseApplications || 0);
-      const visibleApplicationCount = userRole === 'employer'
-        ? releasedApplications
-        : (Number(jobWithCurrentCollar.applicantCount || 0) || totalApplications);
+      const releasedApplications = Number(
+        releaseStats.releasedApplications || 0,
+      );
+      const pendingReleaseApplications = Number(
+        releaseStats.pendingReleaseApplications || 0,
+      );
+      const visibleApplicationCount =
+        userRole === "employer"
+          ? releasedApplications
+          : Number(jobWithCurrentCollar.applicantCount || 0) ||
+            totalApplications;
 
       return {
         ...jobWithCurrentCollar,
         applicantCount: visibleApplicationCount,
         totalApplications,
         releasedApplications,
-        pendingReleaseApplications: userRole === 'employer' ? 0 : pendingReleaseApplications,
+        pendingReleaseApplications:
+          userRole === "employer" ? 0 : pendingReleaseApplications,
         canEmployerApproveJob:
-          userRole === 'employer' &&
-          jobWithCurrentCollar.jobApprovalStatus === 'pending' &&
-          String(jobWithCurrentCollar.employer || '') === String(userId),
+          userRole === "employer" &&
+          jobWithCurrentCollar.jobApprovalStatus === "pending" &&
+          String(jobWithCurrentCollar.employer || "") === String(userId),
         resumeDownloadUsage: {
           used: downloadsUsed,
           limit,
-          label: limit === -1 ? `${downloadsUsed}/Unlimited` : `${downloadsUsed}/${limit}`,
+          label:
+            limit === -1
+              ? `${downloadsUsed}/Unlimited`
+              : `${downloadsUsed}/${limit}`,
           isLimitReached: limit !== -1 && downloadsUsed >= limit,
-          limitScope: userRole === 'employer' ? 'employer' : 'job',
+          limitScope: userRole === "employer" ? "employer" : "job",
           cycle: employerResumeFeature.cycle,
           jobDownloadsUsed,
           profileDownloads: employerResumeUsage?.profileDownloads || 0,
-          applicantDownloads: employerResumeUsage?.applicantDownloads || jobDownloadsUsed,
+          applicantDownloads:
+            employerResumeUsage?.applicantDownloads || jobDownloadsUsed,
         },
       };
     });
@@ -1869,7 +2257,6 @@ jobsController.getJobPosts = async (req, res, next) => {
     next(error);
   }
 };
-
 
 /**
  * Fetches job posts created by employers themselves.
@@ -1885,6 +2272,7 @@ jobsController.getJobPosts = async (req, res, next) => {
  * postedBy === employer
  *
  */
+// jobsController getEmployerJobPosts operation handler.
 jobsController.getEmployerJobPosts = async (req, res, next) => {
   try {
     const { role: userRole, id: userId } = req.user;
@@ -1898,7 +2286,7 @@ jobsController.getEmployerJobPosts = async (req, res, next) => {
      * Employers should see ONLY the jobs
      * created under their own employer account.
      */
-    if (userRole === 'employer') {
+    if (userRole === "employer") {
       query.employer = userId;
       query.postedBy = userId; // employer created it themselves
     }
@@ -1910,16 +2298,16 @@ jobsController.getEmployerJobPosts = async (req, res, next) => {
      * We identify employer-created jobs by checking:
      * postedBy === employer
      */
-    if (['hr-admin', 'superadmin'].includes(userRole)) {
-      query.$expr = { $eq: ['$postedBy', '$employer'] };
+    if (["hr-admin", "superadmin"].includes(userRole)) {
+      query.$expr = { $eq: ["$postedBy", "$employer"] };
     }
 
     // Fetch jobs with minimal required fields
     const jobPosts = await JobPost.find(query)
-      .populate('companyProfile', 'companyName logo publicPhone phone')
-      .populate('employer', 'name email')
+      .populate("companyProfile", "companyName logo publicPhone phone")
+      .populate("employer", "name email")
       .select(
-        'jobId title status closedAt closedBy closedByRole candidateSelectionSource candidateSelectionSourceUpdatedAt candidateSelectionSourceUpdatedBy employer companyProfile postedBy createdAt applicationDeadline'
+        "jobId title status closedAt closedBy closedByRole candidateSelectionSource candidateSelectionSourceUpdatedAt candidateSelectionSourceUpdatedBy employer companyProfile postedBy createdAt applicationDeadline",
       )
       .sort({ createdAt: -1 });
     await ensureJobIds(jobPosts);
@@ -1928,13 +2316,12 @@ jobsController.getEmployerJobPosts = async (req, res, next) => {
     return res.status(200).json({
       success: true,
       count: jobPosts.length,
-      jobPosts
+      jobPosts,
     });
   } catch (error) {
     next(error);
   }
 };
-
 
 /**
  * Fetches job posts created by HR-Admins or Superadmins
@@ -1949,13 +2336,14 @@ jobsController.getEmployerJobPosts = async (req, res, next) => {
  * ----------------------------------------------------
  * postedBy !== employer
  */
+// jobsController getAdminPostedJobs operation handler.
 jobsController.getAdminPostedJobs = async (req, res, next) => {
   try {
     const { role: userRole, id: userId } = req.user;
 
     // Base query for admin-created jobs
     let query = {
-      $expr: { $ne: ['$postedBy', '$employer'] }
+      $expr: { $ne: ["$postedBy", "$employer"] },
     };
 
     /**
@@ -1963,7 +2351,7 @@ jobsController.getAdminPostedJobs = async (req, res, next) => {
      * ------------------------------------------------
      * HR-Admin can only see jobs posted by themselves.
      */
-    if (userRole === 'hr-admin') {
+    if (userRole === "hr-admin") {
       query.postedBy = userId;
     }
 
@@ -1975,11 +2363,11 @@ jobsController.getAdminPostedJobs = async (req, res, next) => {
      */
 
     const jobPosts = await JobPost.find(query)
-      .populate('companyProfile', 'companyName logo publicPhone phone')
-      .populate('employer', 'name email')
-      .populate('postedBy', 'name role')
+      .populate("companyProfile", "companyName logo publicPhone phone")
+      .populate("employer", "name email")
+      .populate("postedBy", "name role")
       .select(
-        'jobId title status closedAt closedBy closedByRole candidateSelectionSource candidateSelectionSourceUpdatedAt candidateSelectionSourceUpdatedBy employer companyProfile postedBy createdAt applicationDeadline'
+        "jobId title status closedAt closedBy closedByRole candidateSelectionSource candidateSelectionSourceUpdatedAt candidateSelectionSourceUpdatedBy employer companyProfile postedBy createdAt applicationDeadline",
       )
       .sort({ createdAt: -1 });
     await ensureJobIds(jobPosts);
@@ -1987,13 +2375,12 @@ jobsController.getAdminPostedJobs = async (req, res, next) => {
     return res.status(200).json({
       success: true,
       count: jobPosts.length,
-      jobPosts
+      jobPosts,
     });
   } catch (error) {
     next(error);
   }
 };
-
 
 /**
  * Fetches a single job post for editing
@@ -2001,6 +2388,7 @@ jobsController.getAdminPostedJobs = async (req, res, next) => {
  * @param {Object} res - Response object
  * @param {Function} next - Next middleware function
  */
+// jobsController getJobPost operation handler.
 jobsController.getJobPost = async (req, res, next) => {
   try {
     const user = req.user;
@@ -2014,59 +2402,71 @@ jobsController.getJobPost = async (req, res, next) => {
     // Public SEO-ready projection: explicit whitelist so no PII or internal
     // analytics fields are ever exposed on this public endpoint.
     const PUBLIC_JOB_FIELDS = [
-      'jobId',
-      'title',
-      'description',
-      'slug',
-      'seoKeywords',
-      'jobType',
-      'offeredSalary',
-      'salary',
-      'careerLevel',
-      'experience',
-      'gender',
-      'qualification',
-      'remoteWork',
-      'collarCategory',
-      'location',
-      'positions',
-      'applicationDeadline',
-      'status',
-      'companyProfile',
-      'industry',
-      'functionalAreas',
-      'role',
-      'skills',
-      'createdAt',
-      'updatedAt',
-    ].join(' ');
+      "jobId",
+      "title",
+      "description",
+      "slug",
+      "seoKeywords",
+      "jobType",
+      "offeredSalary",
+      "salary",
+      "careerLevel",
+      "experience",
+      "gender",
+      "qualification",
+      "remoteWork",
+      "collarCategory",
+      "location",
+      "positions",
+      "applicationDeadline",
+      "status",
+      "companyProfile",
+      "industry",
+      "functionalAreas",
+      "role",
+      "skills",
+      "createdAt",
+      "updatedAt",
+    ].join(" ");
 
     const PRIVATE_JOB_FIELDS = [
-      'employer',
-      'postedBy',
-      'contactEmail',
-      'contactUsername',
-      'jobApprovalStatus',
-    ].join(' ');
+      "employer",
+      "postedBy",
+      "contactEmail",
+      "contactUsername",
+      "jobApprovalStatus",
+    ].join(" ");
 
     const jobPost = await JobPost.findOne(query)
       .populate({
-        path: 'companyProfile',
+        path: "companyProfile",
         skipInvalidIds: true,
         // Public job detail responses may expose only public company-card fields.
         // Phone numbers and private contact data stay behind the company-profile
         // authorization endpoint.
-        select: 'companyName logo slug website industry',
-        populate: { path: 'industry', select: 'name slug', skipInvalidIds: true },
+        select: "companyName logo slug website industry",
+        populate: {
+          path: "industry",
+          select: "name slug",
+          skipInvalidIds: true,
+        },
       })
-      .populate({ path: 'functionalAreas', select: 'name slug', skipInvalidIds: true })
-      .populate({ path: 'industry', select: 'name slug', skipInvalidIds: true })
-      .populate({ path: 'role', select: 'name slug defaultCollarCategory', skipInvalidIds: true })
-      .populate({ path: 'skills', select: 'name', skipInvalidIds: true })
+      .populate({
+        path: "functionalAreas",
+        select: "name slug",
+        skipInvalidIds: true,
+      })
+      .populate({ path: "industry", select: "name slug", skipInvalidIds: true })
+      .populate({
+        path: "role",
+        select: "name slug defaultCollarCategory",
+        skipInvalidIds: true,
+      })
+      .populate({ path: "skills", select: "name", skipInvalidIds: true })
       .select(`${PUBLIC_JOB_FIELDS} ${PRIVATE_JOB_FIELDS}`);
 
     if (!jobPost) {
-      throw new NotFoundError('Job post not found');
+      throw new NotFoundError("Job post not found");
     }
     // Check permissions
     // if (user.role !== 'superadmin' && jobPost.employer.toString() !== user.id.toString()) {
@@ -2076,15 +2476,16 @@ jobsController.getJobPost = async (req, res, next) => {
     const jobPostData = applyCurrentRoleCollarCategory(jobPost);
     const canViewPrivateFields = Boolean(
       user &&
-      (
-        ['hr-admin', 'superadmin'].includes(user.role) ||
-        String(jobPostData.employer || '') === String(user.id || '') ||
-        String(jobPostData.postedBy || '') === String(user.id || '')
-      )
+      (["hr-admin", "superadmin"].includes(user.role) ||
+        String(jobPostData.employer || "") === String(user.id || "") ||
+        String(jobPostData.postedBy || "") === String(user.id || "")),
     );
 
-    if (!canViewPrivateFields && !isPublicJobApprovalStatus(jobPostData.jobApprovalStatus)) {
-      throw new NotFoundError('Job post not found');
+    if (
+      !canViewPrivateFields &&
+      !isPublicJobApprovalStatus(jobPostData.jobApprovalStatus)
+    ) {
+      throw new NotFoundError("Job post not found");
     }
 
     if (!canViewPrivateFields) {
@@ -2113,6 +2514,7 @@ jobsController.getJobPost = async (req, res, next) => {
  * @param {Object} res - Response object
  * @param {Function} next - Next middleware function
  */
+// jobsController updateJobPost operation handler.
 jobsController.updateJobPost = async (req, res, next) => {
   try {
     const { role: userRole, id: userId } = req.user;
@@ -2143,16 +2545,18 @@ jobsController.updateJobPost = async (req, res, next) => {
 
     const jobPost = await JobPost.findById(jobPostId);
     if (!jobPost) {
-      throw new NotFoundError('Job post not found');
+      throw new NotFoundError("Job post not found");
     }
 
     // Check permissions
     const isOwner = jobPost.employer.toString() === userId.toString();
     const isPoster = jobPost.postedBy.toString() === userId.toString();
-    const isAdmin = ['hr-admin', 'superadmin'].includes(userRole);
+    const isAdmin = ["hr-admin", "superadmin"].includes(userRole);
 
     if (!isOwner && !isPoster && !isAdmin) {
-      throw new ForbiddenError('You do not have permission to modify this job post');
+      throw new ForbiddenError(
+        "You do not have permission to modify this job post",
+      );
     }
 
     // commented out old specialisms for now
@@ -2169,20 +2573,36 @@ jobsController.updateJobPost = async (req, res, next) => {
     const updateData = {};
 
     // Added 'maxApplicants' so it updates properly.
-    ['title', 'description', 'contactEmail', 'contactUsername', 'jobType',
-     'offeredSalary', 'careerLevel', 'experience', 'gender', 'qualification',
-     'applicationDeadline', 'remoteWork', 'status', 'maxApplicants', 'collarCategory'].forEach(field => {
+    [
+      "title",
+      "description",
+      "contactEmail",
+      "contactUsername",
+      "jobType",
+      "offeredSalary",
+      "careerLevel",
+      "experience",
+      "gender",
+      "qualification",
+      "applicationDeadline",
+      "remoteWork",
+      "status",
+      "maxApplicants",
+      "collarCategory",
+    ].forEach((field) => {
       if (req.body[field] !== undefined) updateData[field] = req.body[field];
     });
 
-    if (Object.prototype.hasOwnProperty.call(updateData, 'description')) {
-      updateData.description = sanitizeJobDescriptionHtml(updateData.description);
+    if (Object.prototype.hasOwnProperty.call(updateData, "description")) {
+      updateData.description = sanitizeJobDescriptionHtml(
+        updateData.description,
+      );
     }
 
     // Structured salary update (independent of offeredSalary). Setting salary to
     // null/empty clears it; a valid object replaces it; omitting leaves it as-is.
-    if (Object.prototype.hasOwnProperty.call(req.body, 'salary')) {
-      if (req.body.salary === null || req.body.salary === '') {
+    if (Object.prototype.hasOwnProperty.call(req.body, "salary")) {
+      if (req.body.salary === null || req.body.salary === "") {
         updateData.salary = undefined;
       } else {
         const normalizedSalary = normalizeSalaryInput(req.body.salary);
@@ -2190,31 +2610,40 @@ jobsController.updateJobPost = async (req, res, next) => {
       }
     }
 
-    if (Object.prototype.hasOwnProperty.call(req.body, 'collarCategory')) {
+    if (Object.prototype.hasOwnProperty.call(req.body, "collarCategory")) {
       if (!COLLAR_CATEGORIES.includes(req.body.collarCategory)) {
-        throw new BadRequestError('Invalid collar category');
+        throw new BadRequestError("Invalid collar category");
       }
     }
 
-    if (Object.prototype.hasOwnProperty.call(req.body, 'candidateSelectionSource')) {
-      const allowedSelectionSources = ['unknown', 'coimbatorejobs', 'external', 'not_selected'];
-      if (!allowedSelectionSources.includes(req.body.candidateSelectionSource)) {
-        throw new BadRequestError('Invalid candidate selection source');
+    if (
+      Object.prototype.hasOwnProperty.call(req.body, "candidateSelectionSource")
+    ) {
+      const allowedSelectionSources = [
+        "unknown",
+        "coimbatorejobs",
+        "external",
+        "not_selected",
+      ];
+      if (
+        !allowedSelectionSources.includes(req.body.candidateSelectionSource)
+      ) {
+        throw new BadRequestError("Invalid candidate selection source");
       }
 
       updateData.candidateSelectionSource = req.body.candidateSelectionSource;
       updateData.candidateSelectionSourceUpdatedAt =
-        req.body.candidateSelectionSource === 'unknown' ? null : new Date();
+        req.body.candidateSelectionSource === "unknown" ? null : new Date();
       updateData.candidateSelectionSourceUpdatedBy =
-        req.body.candidateSelectionSource === 'unknown' ? null : userId;
+        req.body.candidateSelectionSource === "unknown" ? null : userId;
     }
 
-    if (Object.prototype.hasOwnProperty.call(req.body, 'status')) {
-      if (req.body.status === 'Closed' && jobPost.status !== 'Closed') {
+    if (Object.prototype.hasOwnProperty.call(req.body, "status")) {
+      if (req.body.status === "Closed" && jobPost.status !== "Closed") {
         updateData.closedAt = new Date();
         updateData.closedBy = userId;
-        updateData.closedByRole = userRole || 'system';
-      } else if (req.body.status !== 'Closed') {
+        updateData.closedByRole = userRole || "system";
+      } else if (req.body.status !== "Closed") {
         updateData.closedAt = null;
         updateData.closedBy = null;
         updateData.closedByRole = null;
@@ -2224,14 +2653,21 @@ jobsController.updateJobPost = async (req, res, next) => {
     // Handle location using strict dot notation
     const parsedLocation = req.body.location;
 
-      if (parsedLocation) {
-        if (!parsedLocation.country || !parsedLocation.city || parsedLocation.city.length === 0 || !parsedLocation.completeAddress) {
-          throw new BadRequestError('Location must include country, at least one city, and completeAddress');
-        }
+    if (parsedLocation) {
+      if (
+        !parsedLocation.country ||
+        !parsedLocation.city ||
+        parsedLocation.city.length === 0 ||
+        !parsedLocation.completeAddress
+      ) {
+        throw new BadRequestError(
+          "Location must include country, at least one city, and completeAddress",
+        );
+      }
 
-        updateData['location.country'] = parsedLocation.country;
-        updateData['location.city'] = parsedLocation.city;
-        updateData['location.completeAddress'] = parsedLocation.completeAddress;
+      updateData["location.country"] = parsedLocation.country;
+      updateData["location.city"] = parsedLocation.city;
+      updateData["location.completeAddress"] = parsedLocation.completeAddress;
     }
 
     // commented out old update for now
@@ -2266,65 +2702,74 @@ jobsController.updateJobPost = async (req, res, next) => {
     if (req.body.functionalAreas) {
       // Validate array of IDs
       for (const id of req.body.functionalAreas) {
-        if (!mongoose.Types.ObjectId.isValid(id) || !(await FunctionalArea.findById(id))) {
+        if (
+          !mongoose.Types.ObjectId.isValid(id) ||
+          !(await FunctionalArea.findById(id))
+        ) {
           throw new BadRequestError(`Invalid functional area: ${id}`);
         }
       }
       updateData.functionalAreas = req.body.functionalAreas;
     }
 
-    if (Object.prototype.hasOwnProperty.call(req.body, 'role')) {
+    if (Object.prototype.hasOwnProperty.call(req.body, "role")) {
       const nextRole = req.body.role;
-      if (nextRole === '' || nextRole === null) {
+      if (nextRole === "" || nextRole === null) {
         updateData.role = null;
       } else {
-        if (!mongoose.Types.ObjectId.isValid(nextRole) || !(await Role.findById(nextRole))) {
-          throw new BadRequestError('Invalid role');
+        if (
+          !mongoose.Types.ObjectId.isValid(nextRole) ||
+          !(await Role.findById(nextRole))
+        ) {
+          throw new BadRequestError("Invalid role");
         }
         updateData.role = nextRole;
       }
     }
 
-    if (Object.prototype.hasOwnProperty.call(req.body, 'skills')) {
+    if (Object.prototype.hasOwnProperty.call(req.body, "skills")) {
       if (!Array.isArray(req.body.skills) || req.body.skills.length === 0) {
-        throw new BadRequestError('At least one required skill is required');
+        throw new BadRequestError("At least one required skill is required");
       }
       const resolvedSkillIds = await resolveSkillIds(req.body.skills);
       if (resolvedSkillIds.length === 0) {
-        throw new BadRequestError('At least one required skill is required');
+        throw new BadRequestError("At least one required skill is required");
       }
       updateData.skills = resolvedSkillIds;
     }
 
     if (req.body.industry) {
-      if (!mongoose.Types.ObjectId.isValid(req.body.industry) || !(await Industry.findById(req.body.industry))) {
-        throw new BadRequestError('Invalid industry');
+      if (
+        !mongoose.Types.ObjectId.isValid(req.body.industry) ||
+        !(await Industry.findById(req.body.industry))
+      ) {
+        throw new BadRequestError("Invalid industry");
       }
       updateData.industry = req.body.industry;
     }
 
     // POSITIONS UPDATE
-   if (req.body.positions !== undefined) {
+    if (req.body.positions !== undefined) {
       const positions = req.body.positions;
       let newTotal;
 
       // Handle both formats:
       // positions: 50
       // positions: { total: 50 }
-      if (typeof positions === 'object') {
+      if (typeof positions === "object") {
         newTotal = Number(positions.total);
       } else {
         newTotal = Number(positions);
       }
 
       if (isNaN(newTotal) || newTotal < 0) {
-        throw new BadRequestError('Invalid positions value');
+        throw new BadRequestError("Invalid positions value");
       }
 
       // cannot reduce below already applied count
       if (newTotal < jobPost.applicantCount) {
         throw new BadRequestError(
-          `Positions cannot be less than applied count (${jobPost.applicantCount})`
+          `Positions cannot be less than applied count (${jobPost.applicantCount})`,
         );
       }
 
@@ -2338,7 +2783,6 @@ jobsController.updateJobPost = async (req, res, next) => {
       // Do not auto-close based on openings.
       // Job closure is controlled by status, deadline, or maxApplicants.
     }
-    
 
     // Whether this job was a live public JobPosting page BEFORE the edit. Read
     // from the pre-update document so a Published -> Closed transition can be
@@ -2346,11 +2790,14 @@ jobsController.updateJobPost = async (req, res, next) => {
     const wasPubliclyIndexable = isPubliclyIndexable(jobPost);
 
     // A future deadline renews an expired post without losing its applications.
-    const renewExpiredJob = Boolean(updateData.applicationDeadline &&
-      jobPost.applicationDeadline && new Date(jobPost.applicationDeadline) < new Date() &&
-      new Date(updateData.applicationDeadline) > new Date());
+    const renewExpiredJob = Boolean(
+      updateData.applicationDeadline &&
+      jobPost.applicationDeadline &&
+      new Date(jobPost.applicationDeadline) < new Date() &&
+      new Date(updateData.applicationDeadline) > new Date(),
+    );
     if (renewExpiredJob) {
-      updateData.status = 'Published';
+      updateData.status = "Published";
       updateData.createdAt = new Date();
       updateData.closedByRole = null;
       updateData.closedBy = null;
@@ -2366,8 +2813,10 @@ jobsController.updateJobPost = async (req, res, next) => {
         runValidators: true,
         overwriteImmutable: renewExpiredJob,
         ...(renewExpiredJob ? { timestamps: { createdAt: false } } : {}),
-      }
-    ).populate('functionalAreas role industry skills companyProfile').select('-__v -applicantCount');
+      },
+    )
+      .populate("functionalAreas role industry skills companyProfile")
+      .select("-__v -applicantCount");
     await ensureJobId(updatedJobPost);
 
     // Keep Google in step with the page's public state. Still live -> refresh
@@ -2375,17 +2824,17 @@ jobsController.updateJobPost = async (req, res, next) => {
     // past) -> withdraw it. Both calls are fire-and-forget and cannot fail the
     // update request.
     if (isPubliclyIndexable(updatedJobPost)) {
-      notifyJobPublished(updatedJobPost, 'update');
+      notifyJobPublished(updatedJobPost, "update");
     } else {
       // Judged from the PRE-update document. A job that was Published but
       // already past its deadline was not indexable a moment ago, yet Google
       // may still hold it if the expiry sweep has not withdrawn it yet.
-      notifyJobWithdrawal(jobPost, 'update', { wasPubliclyIndexable });
+      notifyJobWithdrawal(jobPost, "update", { wasPubliclyIndexable });
     }
 
     return res.status(200).json({
       success: true,
-      message: 'Job post updated successfully',
+      message: "Job post updated successfully",
       jobPost: updatedJobPost,
     });
   } catch (error) {
@@ -2393,31 +2842,38 @@ jobsController.updateJobPost = async (req, res, next) => {
   }
 };
 
+// jobsController respondToAdminPostedJob operation handler.
 jobsController.respondToAdminPostedJob = async (req, res, next) => {
   try {
     const { id: userId, role: userRole } = req.user;
     const { id: jobPostId } = req.params;
     const { action } = req.body;
 
-    if (userRole !== 'employer') {
-      throw new ForbiddenError('Only the employer can respond to this job approval request');
+    if (userRole !== "employer") {
+      throw new ForbiddenError(
+        "Only the employer can respond to this job approval request",
+      );
     }
 
-    if (!['accept', 'ignore'].includes(action)) {
-      throw new BadRequestError('Invalid approval action');
+    if (!["accept", "ignore"].includes(action)) {
+      throw new BadRequestError("Invalid approval action");
     }
 
     const jobPost = await JobPost.findById(jobPostId);
     if (!jobPost) {
-      throw new NotFoundError('Job post not found');
+      throw new NotFoundError("Job post not found");
     }
 
     if (String(jobPost.employer) !== String(userId)) {
-      throw new ForbiddenError('You do not have permission to approve this job post');
+      throw new ForbiddenError(
+        "You do not have permission to approve this job post",
+      );
     }
 
-    if (jobPost.jobApprovalStatus !== 'pending') {
-      throw new BadRequestError('This job post approval request has already been handled');
+    if (jobPost.jobApprovalStatus !== "pending") {
+      throw new BadRequestError(
+        "This job post approval request has already been handled",
+      );
     }
 
     // Public state BEFORE the response, so an 'ignore' can withdraw a page an
@@ -2425,51 +2881,52 @@ jobsController.respondToAdminPostedJob = async (req, res, next) => {
     const wasPubliclyIndexable = isPubliclyIndexable(jobPost);
 
     const updateData = {
-      jobApprovalStatus: action === 'accept' ? 'accepted' : 'ignored',
+      jobApprovalStatus: action === "accept" ? "accepted" : "ignored",
       jobApprovalRespondedAt: new Date(),
       jobApprovalRespondedBy: userId,
     };
 
-    if (action === 'accept') {
-      updateData.status = 'Published';
+    if (action === "accept") {
+      updateData.status = "Published";
       updateData.closedAt = null;
       updateData.closedBy = null;
       updateData.closedByRole = null;
     } else {
-      updateData.status = 'Draft';
+      updateData.status = "Draft";
     }
 
     const updatedJobPost = await JobPost.findByIdAndUpdate(
       jobPostId,
       { $set: updateData },
-      { new: true, runValidators: true }
+      { new: true, runValidators: true },
     )
-      .populate('companyProfile', 'companyName logo email publicPhone phone')
-      .populate('functionalAreas', 'name slug')
-      .populate('industry', 'name slug')
-      .populate('role', 'name slug defaultCollarCategory')
-      .populate('skills', 'name');
+      .populate("companyProfile", "companyName logo email publicPhone phone")
+      .populate("functionalAreas", "name slug")
+      .populate("industry", "name slug")
+      .populate("role", "name slug defaultCollarCategory")
+      .populate("skills", "name");
 
     await ensureJobId(updatedJobPost);
 
     // Google is told only after the update has persisted. The pending-status
     // guard above lets each request be answered once, so this runs once.
     if (updatedJobPost) {
-      if (action === 'accept') {
+      if (action === "accept") {
         // Self-skips unless the published job is a live public page.
-        notifyJobPublished(updatedJobPost, 'approval');
+        notifyJobPublished(updatedJobPost, "approval");
       } else {
         // An ignored job returns to Draft. Withdraws only if Google may hold it;
         // a pending Draft that was never public sends nothing.
-        notifyJobWithdrawal(jobPost, 'approval', { wasPubliclyIndexable });
+        notifyJobWithdrawal(jobPost, "approval", { wasPubliclyIndexable });
       }
     }
 
     return res.status(200).json({
       success: true,
-      message: action === 'accept'
-        ? 'Job post approved and published successfully'
-        : 'Job post ignored successfully',
+      message:
+        action === "accept"
+          ? "Job post approved and published successfully"
+          : "Job post ignored successfully",
       jobPost: updatedJobPost,
     });
   } catch (error) {
@@ -2483,6 +2940,7 @@ jobsController.respondToAdminPostedJob = async (req, res, next) => {
  * @param {Object} res - Response object
  * @param {Function} next - Next middleware function
  */
+// jobsController deleteJobPost operation handler.
 jobsController.deleteJobPost = async (req, res, next) => {
   try {
     const { role: userRole, id: userId } = req.user;
@@ -2490,17 +2948,18 @@ jobsController.deleteJobPost = async (req, res, next) => {
 
     const jobPost = await JobPost.findById(jobPostId);
     if (!jobPost) {
-      throw new NotFoundError('Job post not found');
+      throw new NotFoundError("Job post not found");
     }
 
     // Check permissions
     const isOwner = jobPost.employer.toString() === userId.toString();
     const isPoster = jobPost.postedBy.toString() === userId.toString();
-    const isAdmin = ['hr-admin', 'superadmin'].includes(userRole);
-
+    const isAdmin = ["hr-admin", "superadmin"].includes(userRole);
 
     if (!isOwner && !isPoster && !isAdmin) {
-      throw new ForbiddenError('You do not have permission to modify this job post');
+      throw new ForbiddenError(
+        "You do not have permission to modify this job post",
+      );
     }
 
     // Capture the public state before the document disappears — after the
@@ -2513,11 +2972,11 @@ jobsController.deleteJobPost = async (req, res, next) => {
     // Withdraw the page from Google. Covers jobs that were live a moment ago
     // and Published jobs already past their deadline that the expiry sweep has
     // not withdrawn yet; a Draft that was never announced is left alone.
-    notifyJobWithdrawal(jobPost, 'delete', { wasPubliclyIndexable });
+    notifyJobWithdrawal(jobPost, "delete", { wasPubliclyIndexable });
 
     return res.status(200).json({
       success: true,
-      message: 'Job post deleted successfully',
+      message: "Job post deleted successfully",
     });
   } catch (error) {
     next(error);
@@ -2536,12 +2995,14 @@ const paginate = (req) => {
 // No auth, no populate, lean read. Returns all eligible jobs (pagination deferred).
 jobsController.getSitemapJobs = async (req, res, next) => {
   try {
-    const jobs = await JobPost.find(publicJobApprovalFilter({
-      status: 'Published',
-      applicationDeadline: { $gte: new Date() },
-      slug: { $exists: true, $nin: [null, ''], $regex: /\S/ }, // reject null/empty/whitespace-only
-    }))
-      .select('slug status createdAt updatedAt applicationDeadline -_id')
+    const jobs = await JobPost.find(
+      publicJobApprovalFilter({
+        status: "Published",
+        applicationDeadline: { $gte: new Date() },
+        slug: { $exists: true, $nin: [null, ""], $regex: /\S/ }, // reject null/empty/whitespace-only
+      }),
+    )
+      .select("slug status createdAt updatedAt applicationDeadline -_id")
       .sort({ updatedAt: -1 })
       .lean();
 
@@ -2557,14 +3018,21 @@ jobsController.getJobsByLocation = async (req, res, next) => {
     const { city } = req.params;
     const { skip, limit } = paginate(req);
 
-    const jobs = await JobPost.find(publicJobApprovalFilter({ status: 'Published', 'location.city': { $regex: new RegExp(`^${city}$`, 'i') } }))
-      .populate('companyProfile', 'companyName logo publicPhone phone')
-      .populate('functionalAreas', 'name slug')
-      .populate('industry', 'name slug')
-      .populate('role', 'name slug')
-      .populate('skills', 'name')
-      .select('title role location status createdAt applicationDeadline slug seoKeywords salary offeredSalary')
-      .select('jobId title role location status createdAt slug seoKeywords')
+    const jobs = await JobPost.find(
+      publicJobApprovalFilter({
+        status: "Published",
+        "location.city": { $regex: new RegExp(`^${city}$`, "i") },
+      }),
+    )
+      .populate("companyProfile", "companyName logo publicPhone phone")
+      .populate("functionalAreas", "name slug")
+      .populate("industry", "name slug")
+      .populate("role", "name slug")
+      .populate("skills", "name")
+      .select(
+        "title role location status createdAt applicationDeadline slug seoKeywords salary offeredSalary",
+      )
+      .select("jobId title role location status createdAt slug seoKeywords")
       .sort({ createdAt: -1 })
       .skip(skip)
       .limit(limit);
@@ -2575,17 +3043,23 @@ jobsController.getJobsByLocation = async (req, res, next) => {
   }
 };
 
+// jobsController getJobsByCategory operation handler.
 jobsController.getJobsByCategory = async (req, res, next) => {
   try {
     const { categorySlug } = req.params;
     const functionalArea = await FunctionalArea.findOne({ slug: categorySlug });
-    if (!functionalArea) throw new NotFoundError('Category not found');
-    const jobs = await JobPost.find(publicJobApprovalFilter({ status: 'Published', functionalAreas: functionalArea._id }))
-      .populate('companyProfile', 'companyName logo publicPhone phone')
-      .populate('functionalAreas', 'name slug')
-      .populate('industry', 'name slug')
-      .populate('role', 'name slug')
-      .populate('skills', 'name')
+    if (!functionalArea) throw new NotFoundError("Category not found");
+    const jobs = await JobPost.find(
+      publicJobApprovalFilter({
+        status: "Published",
+        functionalAreas: functionalArea._id,
+      }),
+    )
+      .populate("companyProfile", "companyName logo publicPhone phone")
+      .populate("functionalAreas", "name slug")
+      .populate("industry", "name slug")
+      .populate("role", "name slug")
+      .populate("skills", "name")
       .sort({ createdAt: -1 });
     await ensureJobIds(jobs);
     res.json({ success: true, jobs });
@@ -2594,17 +3068,20 @@ jobsController.getJobsByCategory = async (req, res, next) => {
   }
 };
 
+// jobsController getJobsByRole operation handler.
 jobsController.getJobsByRole = async (req, res, next) => {
   try {
     const { roleSlug } = req.params;
     const role = await Role.findOne({ slug: roleSlug });
-    if (!role) throw new NotFoundError('Role not found');
-    const jobs = await JobPost.find(publicJobApprovalFilter({ status: 'Published', role: role._id }))
-      .populate('companyProfile', 'companyName logo publicPhone phone')
-      .populate('functionalAreas', 'name slug')
-      .populate('industry', 'name slug')
-      .populate('role', 'name slug')
-      .populate('skills', 'name')
+    if (!role) throw new NotFoundError("Role not found");
+    const jobs = await JobPost.find(
+      publicJobApprovalFilter({ status: "Published", role: role._id }),
+    )
+      .populate("companyProfile", "companyName logo publicPhone phone")
+      .populate("functionalAreas", "name slug")
+      .populate("industry", "name slug")
+      .populate("role", "name slug")
+      .populate("skills", "name")
       .sort({ createdAt: -1 });
     await ensureJobIds(jobs);
     res.json({ success: true, jobs });
@@ -2613,23 +3090,25 @@ jobsController.getJobsByRole = async (req, res, next) => {
   }
 };
 
-
+// jobsController getJobsByRoleAndCity operation handler.
 jobsController.getJobsByRoleAndCity = async (req, res, next) => {
   try {
     const { roleSlug, city } = req.params;
 
     const role = await Role.findOne({ slug: roleSlug });
-    if (!role) throw new NotFoundError('Role not found');
+    if (!role) throw new NotFoundError("Role not found");
 
-    const jobs = await JobPost.find(publicJobApprovalFilter({
-      role: role._id,
-      status: 'Published',
-      'location.city': { $regex: new RegExp(`^${city}$`, 'i') }
-    }))
-      .populate('companyProfile', 'companyName logo publicPhone phone')
-      .populate('functionalAreas', 'name slug')
-      .populate('industry', 'name slug')
-      .populate('role', 'name slug')
+    const jobs = await JobPost.find(
+      publicJobApprovalFilter({
+        role: role._id,
+        status: "Published",
+        "location.city": { $regex: new RegExp(`^${city}$`, "i") },
+      }),
+    )
+      .populate("companyProfile", "companyName logo publicPhone phone")
+      .populate("functionalAreas", "name slug")
+      .populate("industry", "name slug")
+      .populate("role", "name slug")
       .sort({ createdAt: -1 });
     await ensureJobIds(jobs);
 
@@ -2638,6 +3117,5 @@ jobsController.getJobsByRoleAndCity = async (req, res, next) => {
     next(err);
   }
 };
-
 
 export default jobsController;

@@ -1,3 +1,4 @@
+// Legacy user-status normalization for account migrations
 import User from "../models/user.model.js";
 
 const legacySelfSignupFilter = {
@@ -22,6 +23,7 @@ const legacySelfSignupFilter = {
   ],
 };
 
+// approveLegacySelfSignupUsers operation.
 export const approveLegacySelfSignupUsers = async () => {
   try {
     const result = await User.updateMany(
