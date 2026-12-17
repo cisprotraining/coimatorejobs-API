@@ -48,6 +48,10 @@ const userSchema = new mongoose.Schema(
       maxlength: 60,
       trim: true,
     },
+    mustChangePassword: {
+      type: Boolean,
+      default: false,
+    },
     role: {
       type: String,
       enum: ["candidate", "employer", "hr-admin", "sub-admin", "superadmin"],

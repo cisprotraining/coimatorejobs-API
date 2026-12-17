@@ -1475,6 +1475,7 @@ authentication.signin = async (req, res, next) => {
           email: user.email,
           isSystemGeneratedEmail: user.isSystemGeneratedEmail,
           activePaymentPlan: user.activePaymentPlan || null,
+          mustChangePassword: user.mustChangePassword === true,
         },
       });
     }
@@ -1535,6 +1536,7 @@ authentication.signin = async (req, res, next) => {
           email: user.email,
           isSystemGeneratedEmail: user.isSystemGeneratedEmail,
           activePaymentPlan: user.activePaymentPlan || null,
+          mustChangePassword: user.mustChangePassword === true,
         },
       });
     }
@@ -1567,6 +1569,7 @@ authentication.signin = async (req, res, next) => {
         email: user.isSystemGeneratedEmail ? null : user.email,
         isSystemGeneratedEmail: user.isSystemGeneratedEmail,
         activePaymentPlan: user.activePaymentPlan || null,
+        mustChangePassword: user.mustChangePassword === true,
       },
     });
   } catch (error) {
@@ -1678,6 +1681,7 @@ authentication.verifySigninOtp = async (req, res, next) => {
         email: user.isSystemGeneratedEmail ? null : user.email,
         isSystemGeneratedEmail: user.isSystemGeneratedEmail,
         activePaymentPlan: user.activePaymentPlan || null,
+        mustChangePassword: user.mustChangePassword === true,
       },
     });
   } catch (error) {
@@ -2168,6 +2172,7 @@ authentication.createEmployerAccessAccount = async (req, res, next) => {
       employerId: await generateUniqueEmployerId(),
       isSystemGeneratedEmail: false,
       assignmentSource: "employer",
+      mustChangePassword: true,
     });
 
     await sendWelcomeEmail({
@@ -2295,6 +2300,7 @@ authentication.updateEmployerAccessAccount = async (req, res, next) => {
 
     if (String(password || "").trim()) {
       account.password = await bcrypt.hash(password, 10);
+      account.mustChangePassword = true;
     }
 
     await account.save();
@@ -2402,6 +2408,7 @@ authentication.changePassword = async (req, res, next) => {
     const hashedNewPassword = await bcrypt.hash(newPassword, salt);
     // Update user's password
     user.password = hashedNewPassword;
+    user.mustChangePassword = false;
     await user.save({ validateBeforeSave: false });
     // Send success response
     return res.status(200).json({
@@ -2929,7 +2936,7 @@ authentication.signout = (req, res) => {
 authentication.getCurrentUser = async (req, res, next) => {
   try {
     const user = await User.findById(req.user.id).select(
-      "_id name email role hrAdminRoleName hrAdminRoleRemoved hrAdminAccessTabs parentEmployer employerRoleName employerRoleRemoved employerAccessTabs status loginId isSystemGeneratedEmail activePaymentPlan paymentPlanAssignedAt",
+      "_id name email role hrAdminRoleName hrAdminRoleRemoved hrAdminAccessTabs parentEmployer employerRoleName employerRoleRemoved employerAccessTabs status loginId isSystemGeneratedEmail activePaymentPlan paymentPlanAssignedAt mustChangePassword",
     );
 
     if (!user) {
@@ -2957,6 +2964,7 @@ authentication.getCurrentUser = async (req, res, next) => {
         isSystemGeneratedEmail: user.isSystemGeneratedEmail,
         activePaymentPlan: user.activePaymentPlan || null,
         paymentPlanAssignedAt: user.paymentPlanAssignedAt || null,
+        mustChangePassword: user.mustChangePassword === true,
       },
     });
   } catch (error) {
