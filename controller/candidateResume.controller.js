@@ -13,6 +13,33 @@ import { getPrivateFileUrl } from "../utils/s3SignedUrl.js";
 
 const candidateResumeController = {};
 
+// Validate resume personal information
+const validateResumePersonalInfo = (personalInfo = {}) => {
+  const fullName = String(personalInfo.fullName || "").trim();
+  const phone = String(personalInfo.phone || "").trim();
+  const email = String(personalInfo.email || "").trim();
+
+  if (!fullName) {
+    throw new BadRequestError("Full name is required");
+  }
+
+  if (!/^[\p{L}]+(?:\s+[\p{L}]+)*$/u.test(fullName)) {
+    throw new BadRequestError("Full name must contain only letters and spaces");
+  }
+
+  // Phone is optional in Normal Resume Builder.
+  // If entered, exactly 10 digits are required.
+  if (phone && !/^\d{10}$/.test(phone)) {
+    throw new BadRequestError("Mobile number must contain exactly 10 digits");
+  }
+
+  // Email is optional in Template Builder.
+  // If entered, validate its format.
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    throw new BadRequestError("Please enter a valid email address");
+  }
+};
+
 // findChromeBinaryInDir operation.
 const findChromeBinaryInDir = (rootDir, depth = 0) => {
   if (!rootDir || depth > 5) return null;
@@ -208,6 +235,8 @@ candidateResumeController.createResume = async (req, res, next) => {
       typeof personalInfo === "string"
         ? JSON.parse(personalInfo)
         : personalInfo;
+    // Validate personal information
+    validateResumePersonalInfo(parsedPersonalInfo || {});
     const parsedEducation =
       typeof education === "string" ? JSON.parse(education) : education;
     const parsedExperience =
@@ -345,6 +374,8 @@ candidateResumeController.updateResume = async (req, res, next) => {
       typeof personalInfo === "string"
         ? JSON.parse(personalInfo)
         : personalInfo;
+    // Validate updated or existing personal information
+    validateResumePersonalInfo(parsedPersonalInfo || resume.personalInfo || {});
     const parsedEducation =
       typeof education === "string" ? JSON.parse(education) : education;
     const parsedExperience =

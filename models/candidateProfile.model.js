@@ -33,10 +33,16 @@ const candidateProfileSchema = new mongoose.Schema(
       },
     },
     // basic info
+    // fullName: {
+    //   type: String,
+    //   required: [true, "Full name is required"],
+    //   trim: true,
+    // },
     fullName: {
       type: String,
       required: [true, "Full name is required"],
       trim: true,
+      match: [/^[\p{L} ]+$/u, "Full name must contain only letters and spaces"],
     },
     jobTitle: {
       type: String,
