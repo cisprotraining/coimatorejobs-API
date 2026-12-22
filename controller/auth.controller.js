@@ -27,6 +27,7 @@ import {
 import crypto from "crypto";
 import {
   sendPasswordResetEmail,
+  sendEmployerAccessInvitationEmail,
   sendWelcomeEmail,
   sendSuperadminAlertEmail,
   sendUserStatusUpdateEmail,
@@ -735,12 +736,10 @@ authentication.createAdminUser = async (req, res, next) => {
 
     // Only hr-admin or superadmin can access this API
     if (!["hr-admin", "superadmin"].includes(creator.role)) {
-      return res
-        .status(403)
-        .json({
-          message:
-            "Not allowed, Only hr-admin or superadmin can create employer accounts",
-        });
+      return res.status(403).json({
+        message:
+          "Not allowed, Only hr-admin or superadmin can create employer accounts",
+      });
     }
 
     // Basic validation
@@ -789,11 +788,9 @@ authentication.createAdminUser = async (req, res, next) => {
       if (selectedHrAdminAccessTabs.length === 0) {
         await session.abortTransaction();
         session.endSession();
-        return res
-          .status(400)
-          .json({
-            message: "Select at least one tab access for this HR admin",
-          });
+        return res.status(400).json({
+          message: "Select at least one tab access for this HR admin",
+        });
       }
 
       hrAdminRolePayload = {
@@ -1072,11 +1069,9 @@ authentication.updateAdminUser = async (req, res, next) => {
         }
 
         if (selectedHrAdminAccessTabs.length === 0) {
-          return res
-            .status(400)
-            .json({
-              message: "Select at least one tab access for this HR admin",
-            });
+          return res.status(400).json({
+            message: "Select at least one tab access for this HR admin",
+          });
         }
 
         Object.assign(updatePayload, {
@@ -1087,11 +1082,9 @@ authentication.updateAdminUser = async (req, res, next) => {
         const selectedHrAdminAccessTabs =
           normalizeHrAdminAccessTabs(hrAdminAccessTabs);
         if (selectedHrAdminAccessTabs.length === 0) {
-          return res
-            .status(400)
-            .json({
-              message: "Select at least one tab access for this HR admin",
-            });
+          return res.status(400).json({
+            message: "Select at least one tab access for this HR admin",
+          });
         }
         updatePayload.hrAdminAccessTabs = selectedHrAdminAccessTabs;
       }
@@ -1408,6 +1401,16 @@ authentication.signin = async (req, res, next) => {
       return res.status(403).json({ message: "User account is deactivated" });
     }
 
+    // Block invited employer access accounts
+    // until the first password is created.
+    if (user.invitationPending === true) {
+      return res.status(403).json({
+        message:
+          "Please use the password setup link sent to your email before logging in.",
+        code: "EMPLOYER_INVITATION_PENDING",
+      });
+    }
+
     // Verify password
     const isMatch = await bcrypt.compare(password, user.password);
     if (!isMatch) {
@@ -1632,11 +1635,9 @@ authentication.verifySigninOtp = async (req, res, next) => {
     }
 
     if ((user.loginOtpAttempts || 0) >= LOGIN_OTP_MAX_ATTEMPTS) {
-      return res
-        .status(429)
-        .json({
-          message: "Too many incorrect OTP attempts. Please login again.",
-        });
+      return res.status(429).json({
+        message: "Too many incorrect OTP attempts. Please login again.",
+      });
     }
 
     const normalizedOtp = String(otp).trim();
@@ -2072,51 +2073,174 @@ authentication.getEmployerAccessAccounts = async (req, res, next) => {
 };
 
 // authentication createEmployerAccessAccount operation handler.
+// authentication.createEmployerAccessAccount = async (req, res, next) => {
+//   try {
+//     if (req.user?.parentEmployer) {
+//       return res.status(403).json({
+//         message: "Only the main employer account can create access accounts",
+//       });
+//     }
+
+//     const {
+//       name,
+//       email,
+//       password,
+//       employerRoleRef,
+//       employerRoleName,
+//       employerAccessTabs,
+//     } = req.body;
+//     const ownerEmployer = req.user?.id;
+//     const normalizedEmail = normalizeEmail(email);
+//     const selectedTabs = normalizeEmployerAccessTabs(employerAccessTabs);
+
+//     if (
+//       !String(name || "").trim() ||
+//       !normalizedEmail ||
+//       !String(password || "").trim()
+//     ) {
+//       return res
+//         .status(400)
+//         .json({ message: "Name, email and password are required" });
+//     }
+
+//     if (!isValidEmailAddress(normalizedEmail)) {
+//       return res
+//         .status(400)
+//         .json({ message: "Please enter a valid email address" });
+//     }
+
+//     if (selectedTabs.length === 0) {
+//       return res
+//         .status(400)
+//         .json({ message: "Select at least one tab access for this account" });
+//     }
+
+//     const defaultRoleName = getDefaultEmployerAccessRoleName(employerRoleName);
+//     let role = null;
+
+//     if (defaultRoleName) {
+//       role = {
+//         _id: null,
+//         name: defaultRoleName,
+//         type: "default",
+//         accessTabs: DEFAULT_EMPLOYER_ACCESS_TABS,
+//       };
+//     } else if (
+//       employerRoleRef &&
+//       mongoose.Types.ObjectId.isValid(employerRoleRef)
+//     ) {
+//       role = await EmployerAccessRole.findOne({
+//         _id: employerRoleRef,
+//         ownerEmployer,
+//         isActive: true,
+//       });
+//     }
+
+//     if (!role) {
+//       return res
+//         .status(400)
+//         .json({ message: "Please select a valid employer access role" });
+//     }
+
+//     const existingUser = await User.findOne({ email: normalizedEmail }).select(
+//       "_id",
+//     );
+//     if (existingUser) {
+//       return res
+//         .status(400)
+//         .json({ message: "User already exists with this email" });
+//     }
+
+//     const hashedPassword = await bcrypt.hash(password, 10);
+//     const loginId = `EMP-${Date.now().toString().slice(-6)}`;
+
+//     const user = await User.create({
+//       name: String(name).trim(),
+//       email: normalizedEmail,
+//       password: hashedPassword,
+//       role: "employer",
+//       status: "approved",
+//       createdBy: req.user.id,
+//       parentEmployer: ownerEmployer,
+//       employerRoleName: role.name,
+//       employerRoleType: role.type === "default" ? "default" : "custom",
+//       employerRoleRef: role._id || null,
+//       employerRoleRemoved: false,
+//       employerAccessTabs: selectedTabs,
+//       loginId,
+//       employerId: await generateUniqueEmployerId(),
+//       isSystemGeneratedEmail: false,
+//       assignmentSource: "employer",
+//       mustChangePassword: true,
+//     });
+
+//     await sendWelcomeEmail({
+//       recipient: normalizedEmail,
+//       name: user.name,
+//       createdBy: req.user.email || "Employer",
+//       role: "employer access account",
+//     });
+
+//     return res.status(201).json({
+//       success: true,
+//       message: "Employer access account created successfully",
+//       data: {
+//         _id: user._id,
+//         name: user.name,
+//         email: user.email,
+//         role: user.role,
+//         employerId: user.employerId,
+//         loginId: user.loginId,
+//         parentEmployer: user.parentEmployer,
+//         employerRoleName: user.employerRoleName,
+//         employerRoleRef: user.employerRoleRef,
+//         employerAccessTabs: user.employerAccessTabs || [],
+//       },
+//     });
+//   } catch (error) {
+//     next(error);
+//   }
+// };
 authentication.createEmployerAccessAccount = async (req, res, next) => {
   try {
     if (req.user?.parentEmployer) {
-      return res
-        .status(403)
-        .json({
-          message: "Only the main employer account can create access accounts",
-        });
+      return res.status(403).json({
+        message: "Only the main employer account can create access accounts",
+      });
     }
 
     const {
       name,
       email,
-      password,
       employerRoleRef,
       employerRoleName,
       employerAccessTabs,
     } = req.body;
+
     const ownerEmployer = req.user?.id;
     const normalizedEmail = normalizeEmail(email);
     const selectedTabs = normalizeEmployerAccessTabs(employerAccessTabs);
 
-    if (
-      !String(name || "").trim() ||
-      !normalizedEmail ||
-      !String(password || "").trim()
-    ) {
-      return res
-        .status(400)
-        .json({ message: "Name, email and password are required" });
+    if (!String(name || "").trim() || !normalizedEmail) {
+      return res.status(400).json({
+        message: "Name and email are required",
+      });
     }
 
     if (!isValidEmailAddress(normalizedEmail)) {
-      return res
-        .status(400)
-        .json({ message: "Please enter a valid email address" });
+      return res.status(400).json({
+        message: "Please enter a valid email address",
+      });
     }
 
     if (selectedTabs.length === 0) {
-      return res
-        .status(400)
-        .json({ message: "Select at least one tab access for this account" });
+      return res.status(400).json({
+        message: "Select at least one tab access for this account",
+      });
     }
 
     const defaultRoleName = getDefaultEmployerAccessRoleName(employerRoleName);
+
     let role = null;
 
     if (defaultRoleName) {
@@ -2138,49 +2262,101 @@ authentication.createEmployerAccessAccount = async (req, res, next) => {
     }
 
     if (!role) {
-      return res
-        .status(400)
-        .json({ message: "Please select a valid employer access role" });
+      return res.status(400).json({
+        message: "Please select a valid employer access role",
+      });
     }
 
-    const existingUser = await User.findOne({ email: normalizedEmail }).select(
-      "_id",
-    );
+    const existingUser = await User.findOne({
+      email: normalizedEmail,
+    }).select("_id");
+
     if (existingUser) {
-      return res
-        .status(400)
-        .json({ message: "User already exists with this email" });
+      return res.status(400).json({
+        message: "User already exists with this email",
+      });
     }
 
-    const hashedPassword = await bcrypt.hash(password, 10);
+    // Generate a random password which is never shared.
+    const randomInitialPassword = crypto.randomBytes(48).toString("hex");
+
+    const hashedPassword = await bcrypt.hash(randomInitialPassword, 10);
+
     const loginId = `EMP-${Date.now().toString().slice(-6)}`;
 
     const user = await User.create({
       name: String(name).trim(),
       email: normalizedEmail,
       password: hashedPassword,
+
       role: "employer",
       status: "approved",
+
       createdBy: req.user.id,
       parentEmployer: ownerEmployer,
+
       employerRoleName: role.name,
       employerRoleType: role.type === "default" ? "default" : "custom",
       employerRoleRef: role._id || null,
       employerRoleRemoved: false,
       employerAccessTabs: selectedTabs,
+
       loginId,
       employerId: await generateUniqueEmployerId(),
+
       isSystemGeneratedEmail: false,
       assignmentSource: "employer",
+
       mustChangePassword: true,
+      invitationPending: true,
     });
 
-    await sendWelcomeEmail({
-      recipient: normalizedEmail,
-      name: user.name,
-      createdBy: req.user.email || "Employer",
-      role: "employer access account",
+    // Generate a secure one-time invitation token.
+    const invitationNonce = crypto.randomBytes(32).toString("hex");
+
+    const invitationToken = jwt.sign(
+      {
+        purpose: "employer_access_invitation",
+        userId: String(user._id),
+        nonce: invitationNonce,
+      },
+      JWT_SECRET,
+      { expiresIn: "24h" },
+    );
+
+    // Store only the hash of the nonce.
+    user.resetPasswordToken = crypto
+      .createHash("sha256")
+      .update(invitationNonce)
+      .digest("hex");
+
+    user.resetPasswordExpire = new Date(Date.now() + 24 * 60 * 60 * 1000);
+
+    await user.save({
+      validateBeforeSave: false,
     });
+
+    const frontendBaseUrl = String(
+      process.env.FRONTEND_URL ||
+        process.env.NEXT_PUBLIC_SITE_URL ||
+        "https://coimbatorejobs.in",
+    ).replace(/\/+$/, "");
+
+    const setupUrl = `${frontendBaseUrl}/reset-password/${encodeURIComponent(invitationToken)}`;
+
+    try {
+      await sendEmployerAccessInvitationEmail({
+        recipient: normalizedEmail,
+        name: user.name,
+        invitedBy:
+          req.user.name || req.user.email || "Your company administrator",
+        setupUrl,
+        expiresInHours: 24,
+      });
+    } catch (mailError) {
+      await User.findByIdAndDelete(user._id);
+      throw mailError;
+    }
 
     return res.status(201).json({
       success: true,
@@ -2207,11 +2383,9 @@ authentication.createEmployerAccessAccount = async (req, res, next) => {
 authentication.updateEmployerAccessAccount = async (req, res, next) => {
   try {
     if (req.user?.parentEmployer) {
-      return res
-        .status(403)
-        .json({
-          message: "Only the main employer account can update access accounts",
-        });
+      return res.status(403).json({
+        message: "Only the main employer account can update access accounts",
+      });
     }
 
     const ownerEmployer = req.user?.id;
@@ -2230,7 +2404,7 @@ authentication.updateEmployerAccessAccount = async (req, res, next) => {
     const {
       name,
       email,
-      password,
+      // password,
       employerRoleRef,
       employerRoleName,
       employerAccessTabs,
@@ -2298,12 +2472,52 @@ authentication.updateEmployerAccessAccount = async (req, res, next) => {
     account.employerRoleRemoved = false;
     account.employerAccessTabs = selectedTabs;
 
-    if (String(password || "").trim()) {
-      account.password = await bcrypt.hash(password, 10);
-      account.mustChangePassword = true;
-    }
+    // if (String(password || "").trim()) {
+    //   account.password = await bcrypt.hash(password, 10);
+    //   account.mustChangePassword = true;
+    // }
 
     await account.save();
+
+    if (account.invitationPending === true) {
+      const invitationNonce = crypto.randomBytes(32).toString("hex");
+
+      const invitationToken = jwt.sign(
+        {
+          purpose: "employer_access_invitation",
+          userId: String(account._id),
+          nonce: invitationNonce,
+        },
+        JWT_SECRET,
+        { expiresIn: "24h" },
+      );
+
+      account.resetPasswordToken = crypto
+        .createHash("sha256")
+        .update(invitationNonce)
+        .digest("hex");
+
+      account.resetPasswordExpire = new Date(Date.now() + 24 * 60 * 60 * 1000);
+
+      await account.save({
+        validateBeforeSave: false,
+      });
+
+      const frontendBaseUrl = String(
+        process.env.FRONTEND_URL ||
+          process.env.NEXT_PUBLIC_SITE_URL ||
+          "https://coimbatorejobs.in",
+      ).replace(/\/+$/, "");
+
+      await sendEmployerAccessInvitationEmail({
+        recipient: account.email,
+        name: account.name,
+        invitedBy:
+          req.user.name || req.user.email || "Your company administrator",
+        setupUrl: `${frontendBaseUrl}/reset-password/${encodeURIComponent(invitationToken)}`,
+        expiresInHours: 24,
+      });
+    }
 
     return res.status(200).json({
       success: true,
@@ -2330,11 +2544,9 @@ authentication.updateEmployerAccessAccount = async (req, res, next) => {
 authentication.deleteEmployerAccessAccount = async (req, res, next) => {
   try {
     if (req.user?.parentEmployer) {
-      return res
-        .status(403)
-        .json({
-          message: "Only the main employer account can delete access accounts",
-        });
+      return res.status(403).json({
+        message: "Only the main employer account can delete access accounts",
+      });
     }
 
     const account = await User.findOne({
@@ -2377,12 +2589,10 @@ authentication.changePassword = async (req, res, next) => {
 
     //validate required fields
     if (!currentPassword || !newPassword || !confirmPassword) {
-      return res
-        .status(400)
-        .json({
-          message:
-            "Current password, new password and confirm password are required",
-        });
+      return res.status(400).json({
+        message:
+          "Current password, new password and confirm password are required",
+      });
     }
 
     if (newPassword !== confirmPassword) {
@@ -2445,6 +2655,13 @@ authentication.forgotPassword = async (req, res, next) => {
     );
     if (!user) return res.status(404).json({ message: "User not found" });
 
+    if (user.invitationPending === true) {
+      return res.status(403).json({
+        message: "Please use the password setup invitation sent to your email.",
+        code: "EMPLOYER_INVITATION_PENDING",
+      });
+    }
+
     // Generate one-time nonce + signed reset token
     const resetNonce = crypto.randomBytes(32).toString("hex");
     const resetToken = jwt.sign(
@@ -2474,12 +2691,10 @@ authentication.forgotPassword = async (req, res, next) => {
       resetUrl,
     });
 
-    res
-      .status(200)
-      .json({
-        success: true,
-        message: "Password reset link sent to your email",
-      });
+    res.status(200).json({
+      success: true,
+      message: "Password reset link sent to your email",
+    });
   } catch (error) {
     console.error("Error in forgotPassword:", error);
     next(error);
@@ -2487,78 +2702,220 @@ authentication.forgotPassword = async (req, res, next) => {
 };
 
 // authentication resetPasswordWithToken operation handler.
+// authentication.resetPasswordWithToken = async (req, res, next) => {
+//   try {
+//     const { token } = req.params;
+//     const { newPassword, confirmPassword } = req.body;
+
+//     if (!newPassword || !confirmPassword)
+//       return res
+//         .status(400)
+//         .json({ message: "New password and confirm password are required" });
+
+//     if (newPassword !== confirmPassword)
+//       return res.status(400).json({ message: "Passwords do not match" });
+
+//     let decoded;
+//     try {
+//       decoded = jwt.verify(token, JWT_SECRET);
+//     } catch (error) {
+//       return res
+//         .status(400)
+//         .json({ message: "Reset token is invalid or expired" });
+//     }
+
+//     if (
+//       decoded?.purpose !== "password_reset" ||
+//       !decoded?.userId ||
+//       !decoded?.nonce
+//     ) {
+//       return res
+//         .status(400)
+//         .json({ message: "Reset token is invalid or expired" });
+//     }
+
+//     // Find user with valid one-time nonce
+//     const user = await User.findOne({
+//       _id: decoded.userId,
+//       resetPasswordExpire: { $gt: Date.now() },
+//     }).select("+resetPasswordToken +resetPasswordExpire");
+
+//     if (!user)
+//       return res
+//         .status(400)
+//         .json({ message: "Reset token is invalid or expired" });
+
+//     const expectedHash = crypto
+//       .createHash("sha256")
+//       .update(decoded.nonce)
+//       .digest("hex");
+//     if (!user.resetPasswordToken || user.resetPasswordToken !== expectedHash) {
+//       return res
+//         .status(400)
+//         .json({ message: "Reset token is invalid or already used" });
+//     }
+
+//     // Set new password
+//     const salt = await bcrypt.genSalt(10);
+//     user.password = await bcrypt.hash(newPassword, salt);
+//     user.resetPasswordToken = undefined;
+//     user.resetPasswordExpire = undefined;
+
+//     await user.save();
+
+//     // Send password reset success email
+//     await sendPasswordResetSuccessEmail({
+//       recipient: user.email,
+//       name: user.name,
+//     });
+
+//     res
+//       .status(200)
+//       .json({ success: true, message: "Password reset successful" });
+//   } catch (error) {
+//     console.error("Error in resetPasswordWithToken:", error);
+//     next(error);
+//   }
+// };
 authentication.resetPasswordWithToken = async (req, res, next) => {
   try {
     const { token } = req.params;
     const { newPassword, confirmPassword } = req.body;
 
-    if (!newPassword || !confirmPassword)
-      return res
-        .status(400)
-        .json({ message: "New password and confirm password are required" });
+    if (!newPassword || !confirmPassword) {
+      return res.status(400).json({
+        message: "New password and confirm password are required",
+      });
+    }
 
-    if (newPassword !== confirmPassword)
-      return res.status(400).json({ message: "Passwords do not match" });
-
-    let decoded;
-    try {
-      decoded = jwt.verify(token, JWT_SECRET);
-    } catch (error) {
-      return res
-        .status(400)
-        .json({ message: "Reset token is invalid or expired" });
+    if (newPassword !== confirmPassword) {
+      return res.status(400).json({
+        message: "Passwords do not match",
+      });
     }
 
     if (
-      decoded?.purpose !== "password_reset" ||
+      String(newPassword).length < 8 ||
+      Buffer.byteLength(String(newPassword), "utf8") > 72
+    ) {
+      return res.status(400).json({
+        message:
+          "Password must be at least 8 characters and no more than 72 bytes.",
+      });
+    }
+
+    let decoded;
+
+    try {
+      decoded = jwt.verify(token, JWT_SECRET);
+    } catch (error) {
+      return res.status(400).json({
+        message: "Reset token is invalid or expired",
+      });
+    }
+
+    const isEmployerInvitation =
+      decoded?.purpose === "employer_access_invitation";
+
+    const isStandardPasswordReset = decoded?.purpose === "password_reset";
+
+    if (
+      (!isStandardPasswordReset && !isEmployerInvitation) ||
       !decoded?.userId ||
       !decoded?.nonce
     ) {
-      return res
-        .status(400)
-        .json({ message: "Reset token is invalid or expired" });
+      return res.status(400).json({
+        message: "Reset token is invalid or expired",
+      });
     }
 
-    // Find user with valid one-time nonce
     const user = await User.findOne({
       _id: decoded.userId,
       resetPasswordExpire: { $gt: Date.now() },
     }).select("+resetPasswordToken +resetPasswordExpire");
 
-    if (!user)
-      return res
-        .status(400)
-        .json({ message: "Reset token is invalid or expired" });
+    if (!user) {
+      return res.status(400).json({
+        message: "Reset token is invalid or expired",
+      });
+    }
 
     const expectedHash = crypto
       .createHash("sha256")
       .update(decoded.nonce)
       .digest("hex");
+
     if (!user.resetPasswordToken || user.resetPasswordToken !== expectedHash) {
-      return res
-        .status(400)
-        .json({ message: "Reset token is invalid or already used" });
+      return res.status(400).json({
+        message: "Reset token is invalid or already used",
+      });
     }
 
-    // Set new password
+    if (isEmployerInvitation) {
+      if (
+        user.role !== "employer" ||
+        !user.parentEmployer ||
+        user.invitationPending !== true
+      ) {
+        return res.status(400).json({
+          message: "This invitation is invalid or has already been used",
+        });
+      }
+    }
+
     const salt = await bcrypt.genSalt(10);
-    user.password = await bcrypt.hash(newPassword, salt);
-    user.resetPasswordToken = undefined;
-    user.resetPasswordExpire = undefined;
 
-    await user.save();
+    const hashedPassword = await bcrypt.hash(newPassword, salt);
 
-    // Send password reset success email
-    await sendPasswordResetSuccessEmail({
-      recipient: user.email,
-      name: user.name,
+    // Atomically consume the one-time token.
+    const consumeFilter = {
+      _id: user._id,
+      resetPasswordToken: expectedHash,
+      resetPasswordExpire: { $gt: Date.now() },
+    };
+
+    const update = {
+      $set: {
+        password: hashedPassword,
+      },
+      $unset: {
+        resetPasswordToken: 1,
+        resetPasswordExpire: 1,
+      },
+    };
+
+    if (isEmployerInvitation) {
+      consumeFilter.role = "employer";
+      consumeFilter.parentEmployer = { $ne: null };
+      consumeFilter.invitationPending = true;
+
+      update.$set.invitationPending = false;
+      update.$set.mustChangePassword = false;
+    }
+
+    const updatedUser = await User.findOneAndUpdate(consumeFilter, update, {
+      new: true,
+      runValidators: true,
     });
 
-    res
-      .status(200)
-      .json({ success: true, message: "Password reset successful" });
+    if (!updatedUser) {
+      return res.status(400).json({
+        message: "Reset token is invalid, expired, or already used",
+      });
+    }
+
+    await sendPasswordResetSuccessEmail({
+      recipient: updatedUser.email,
+      name: updatedUser.name,
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: "Password reset successful",
+    });
   } catch (error) {
     console.error("Error in resetPasswordWithToken:", error);
+
     next(error);
   }
 };
@@ -3214,6 +3571,15 @@ authentication.googleLogin = async (req, res, next) => {
 
     // 2. Find existing user by email
     let user = await User.findOne({ email });
+
+    if (user?.invitationPending === true) {
+      return res.status(403).json({
+        success: false,
+        message:
+          "Please use the password setup invitation sent to your email before logging in.",
+        code: "EMPLOYER_INVITATION_PENDING",
+      });
+    }
 
     if (!user) {
       // 3. AUTO-REGISTER if user doesn't exist

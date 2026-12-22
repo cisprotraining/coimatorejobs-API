@@ -1,32 +1,36 @@
-﻿import nodemailer from 'nodemailer';
-import ResumeAlert from '../models/resumeAlert.model.js';
-import { cleanRecipients, getAdminAlertRecipients } from './mailRecipients.js';
-import { BadRequestError } from './errors.js';
+﻿import nodemailer from "nodemailer";
+import ResumeAlert from "../models/resumeAlert.model.js";
+import { cleanRecipients, getAdminAlertRecipients } from "./mailRecipients.js";
+import { BadRequestError } from "./errors.js";
 
 const isProd = process.env.NODE_ENV === "production";
 
 // mail delay helper
-const delay = (ms) => new Promise(resolve => setTimeout(resolve, ms));
-const liveHrMailAddress = process.env.MAIL_HR || 'hr@coimbatorejobs.in';
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const liveHrMailAddress = process.env.MAIL_HR || "hr@coimbatorejobs.in";
 // Keep SES feedback (bounce/complaint) traffic separate from the human sender
 // mailbox. Configure this as a monitored mailbox or an SNS/SES feedback route
 // in production (for example: MAIL_BOUNCE=bounces@coimbatorejobs.in).
 const defaultFromAddress = isProd
   ? liveHrMailAddress
-  : (process.env.EMAIL_USER || process.env.MAIL_FROM || 'no-reply@coimbatorejobs.in');
+  : process.env.EMAIL_USER ||
+    process.env.MAIL_FROM ||
+    "no-reply@coimbatorejobs.in";
 const primaryInboundMailAddress = isProd
   ? liveHrMailAddress
-  : (process.env.EMAIL_USER || process.env.SUPERADMIN_EMAIL || process.env.MAIL_GENERAL);
+  : process.env.EMAIL_USER ||
+    process.env.SUPERADMIN_EMAIL ||
+    process.env.MAIL_GENERAL;
 const bounceMailAddress = process.env.MAIL_BOUNCE || defaultFromAddress;
 
 // escapeHtml operation.
-const escapeHtml = (value = '') =>
-  String(value ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
+const escapeHtml = (value = "") =>
+  String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 
 let transporter;
 const smtpPoolOptions = {
@@ -39,16 +43,16 @@ const smtpPoolOptions = {
 
 if (isProd) {
   // AWS SES in Production
-  transporter = nodemailer.createTransport({ 
-    host: process.env.SMTP_HOST || 'email-smtp.ap-south-1.amazonaws.com',
+  transporter = nodemailer.createTransport({
+    host: process.env.SMTP_HOST || "email-smtp.ap-south-1.amazonaws.com",
     port: parseInt(process.env.SMTP_PORT) || 587,
-    secure: false,                    // TLS
+    secure: false, // TLS
     auth: {
       user: process.env.SMTP_USERNAME,
       pass: process.env.SMTP_PASSWORD,
     },
     tls: {
-      rejectUnauthorized: false,      // Required for SES in some environments
+      rejectUnauthorized: false, // Required for SES in some environments
     },
     ...smtpPoolOptions,
     connectionTimeout: 10000,
@@ -66,24 +70,23 @@ if (isProd) {
   //   },
   // });
   // Development â†’ google gmail
-   transporter = nodemailer.createTransport({
-        host: "smtp.gmail.com",
-        port: 587,
-        secure: false,
-        auth: {
-          user: process.env.EMAIL_USER,
-          pass: process.env.EMAIL_PASS,
-        },
-        tls: {
-          ciphers: "SSLv3",
-          rejectUnauthorized: false, // REQUIRED on Render
-        },
-        connectionTimeout: 10000,
-        greetingTimeout: 10000,
-        socketTimeout: 10000,
-        ...smtpPoolOptions,
+  transporter = nodemailer.createTransport({
+    host: "smtp.gmail.com",
+    port: 587,
+    secure: false,
+    auth: {
+      user: process.env.EMAIL_USER,
+      pass: process.env.EMAIL_PASS,
+    },
+    tls: {
+      ciphers: "SSLv3",
+      rejectUnauthorized: false, // REQUIRED on Render
+    },
+    connectionTimeout: 10000,
+    greetingTimeout: 10000,
+    socketTimeout: 10000,
+    ...smtpPoolOptions,
   });
-
 }
 
 // Verify connection on startup
@@ -91,11 +94,13 @@ transporter.verify((error) => {
   if (error) {
     console.error("Email transporter failed to connect:", error);
   } else {
-    console.log(`Email transporter connected successfully (${isProd ? 'AWS SES' : 'Google SMTP'})`);
+    console.log(
+      `Email transporter connected successfully (${isProd ? "AWS SES" : "Google SMTP"})`,
+    );
   }
-}); 
+});
 
-// SMTP TRANSPORTER (HYBRID) 
+// SMTP TRANSPORTER (HYBRID)
 /**
  * commented out mailtrap transporter for development to avoid missing emails due to Gmail's security blocks.old one
  */
@@ -139,7 +144,6 @@ transporter.verify((error) => {
 //       }
 // );
 
-
 // BASE EMAIL SENDER (DO NOT CHANGE UI)
 
 // resolveFromAddress operation.
@@ -152,12 +156,23 @@ const resolveFromAddress = (from) => {
 };
 
 // sendMail operation.
-const sendMail = async ({ to, subject, html, text = '', cc = [], from, replyTo, attachments = [] }) => {
+const sendMail = async ({
+  to,
+  subject,
+  html,
+  text = "",
+  cc = [],
+  from,
+  replyTo,
+  attachments = [],
+}) => {
   try {
     const recipients = cleanRecipients(to);
     // copies operation.
-    const copies = cleanRecipients(cc).filter((email) => !recipients.includes(email));
-    if (!recipients.length) throw new Error('No valid primary email recipient');
+    const copies = cleanRecipients(cc).filter(
+      (email) => !recipients.includes(email),
+    );
+    if (!recipients.length) throw new Error("No valid primary email recipient");
     const info = await transporter.sendMail({
       from: resolveFromAddress(from),
       // Nodemailer uses this envelope sender for the SMTP MAIL FROM value.
@@ -172,7 +187,9 @@ const sendMail = async ({ to, subject, html, text = '', cc = [], from, replyTo, 
       attachments,
     });
 
-    console.log(`Email sent successfully’ ${to} | MessageId: ${info.messageId}`);
+    console.log(
+      `Email sent successfully’ ${to} | MessageId: ${info.messageId}`,
+    );
     return info;
   } catch (error) {
     console.error("Email sending failed:", error);
@@ -185,17 +202,22 @@ const resolveFrontendBaseUrl = () => {
   const raw =
     process.env.FRONTEND_URL ||
     process.env.NEXT_PUBLIC_SITE_URL ||
-    'https://coimbatorejobs.in';
-  return String(raw).trim().replace(/\/+$/, '');
+    "https://coimbatorejobs.in";
+  return String(raw).trim().replace(/\/+$/, "");
 };
 
 // Function to send job alert email
-const sendJobAlertEmail = async ({ recipient, jobTitle, companyName, jobId }) => {
+const sendJobAlertEmail = async ({
+  recipient,
+  jobTitle,
+  companyName,
+  jobId,
+}) => {
   try {
     if (!recipient) {
-      throw new Error('Recipient email is missing');
+      throw new Error("Recipient email is missing");
     }
-   
+
     await sendMail({
       to: recipient,
       subject: `New Job Alert: ${jobTitle}`,
@@ -208,12 +230,12 @@ const sendJobAlertEmail = async ({ recipient, jobTitle, companyName, jobId }) =>
         <p>Update your job alerts or apply directly via your dashboard.</p>
         <p>Best regards,<br><strong>Coimbatore Jobs Team</strong></p>
       `,
-      cc: [process.env.MAIL_JOBS] // Provision for other mails (e.g., jobalerts@)
+      cc: [process.env.MAIL_JOBS], // Provision for other mails (e.g., jobalerts@)
     });
     console.log(`Job alert sent to ${recipient} for ${jobTitle}`);
   } catch (error) {
     console.error(`Failed to send job alert to ${recipient}:`, error);
-    throw new BadRequestError('Failed to send job alert email');
+    throw new BadRequestError("Failed to send job alert email");
   }
 };
 
@@ -227,9 +249,9 @@ const sendResumeAlertEmail = async ({
   matchScore,
 }) => {
   try {
-    if (!recipient) throw new Error('Recipient email is missing');
+    if (!recipient) throw new Error("Recipient email is missing");
     const frontendBaseUrl = resolveFrontendBaseUrl();
-     await sendMail({
+    await sendMail({
       to: recipient,
       subject: `New Resume Match: ${candidateName} for "${alert.title}"`,
       html: `
@@ -239,33 +261,33 @@ const sendResumeAlertEmail = async ({
           <div style="background: #f8fafc; padding: 20px; border-radius: 8px; margin: 20px 0;">
             <p><strong>Candidate:</strong> ${candidateName}</p>
             <p><strong>Job Title:</strong> ${jobTitle}</p>
-            <p><strong>Match Score:</strong> ${matchScore ? matchScore.toFixed(1) + '%' : 'N/A'}</p>
+            <p><strong>Match Score:</strong> ${matchScore ? matchScore.toFixed(1) + "%" : "N/A"}</p>
             <p><strong>Criteria:</strong></p>
             <ul>
               ${
                 alert.criteria.categories?.length
-                  ? `<li>Categories: ${alert.criteria.categories.join(', ')}</li>`
-                  : ''
+                  ? `<li>Categories: ${alert.criteria.categories.join(", ")}</li>`
+                  : ""
               }
               ${
                 alert.criteria.location?.city
                   ? `<li>Location: ${alert.criteria.location.city}</li>`
-                  : ''
+                  : ""
               }
               ${
                 alert.criteria.experience
                   ? `<li>Experience: ${alert.criteria.experience}</li>`
-                  : ''
+                  : ""
               }
               ${
                 alert.criteria.skills?.length
-                  ? `<li>Skills: ${alert.criteria.skills.join(', ')}</li>`
-                  : ''
+                  ? `<li>Skills: ${alert.criteria.skills.join(", ")}</li>`
+                  : ""
               }
               ${
                 alert.criteria.educationLevels?.length
-                  ? `<li>Education: ${alert.criteria.educationLevels.join(', ')}</li>`
-                  : ''
+                  ? `<li>Education: ${alert.criteria.educationLevels.join(", ")}</li>`
+                  : ""
               }
             </ul>
           </div>
@@ -284,19 +306,19 @@ const sendResumeAlertEmail = async ({
           </div>
         </div>
       `,
-      cc: [process.env.MAIL_SUPPORT] // Provision for other mails (e.g., support@)
+      cc: [process.env.MAIL_SUPPORT], // Provision for other mails (e.g., support@)
     });
     console.log(
-      `Resume alert sent to ${recipient} for candidate ${candidateName} (${matchScore?.toFixed(1) || 'N/A'}%)`
+      `Resume alert sent to ${recipient} for candidate ${candidateName} (${matchScore?.toFixed(1) || "N/A"}%)`,
     );
     // Update alert stats in DB
     await ResumeAlert.findByIdAndUpdate(alert._id, {
-      $inc: { 'stats.emailsSent': 1, 'stats.totalMatches': 1 },
-      $set: { 'stats.lastMatch': new Date() },
+      $inc: { "stats.emailsSent": 1, "stats.totalMatches": 1 },
+      $set: { "stats.lastMatch": new Date() },
     });
   } catch (error) {
     console.error(`Failed to send resume alert email to ${recipient}:`, error);
-    throw new Error('Failed to send resume alert email');
+    throw new Error("Failed to send resume alert email");
   }
 };
 
@@ -304,15 +326,15 @@ const sendResumeAlertEmail = async ({
 const sendPasswordResetEmail = async ({ recipient, name, resetUrl }) => {
   try {
     if (!recipient) {
-      throw new Error('Recipient email is missing');
+      throw new Error("Recipient email is missing");
     }
-   await sendMail({
+    await sendMail({
       to: recipient,
       subject: "Password Reset Request",
       html: `
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: auto; padding: 20px; color: #333;">
           <h2 style="color: #2563eb;">Reset Your Password</h2>
-          <p>Hello ${name || 'User'},</p>
+          <p>Hello ${name || "User"},</p>
           <p>You requested to reset your password on Coimbatore Jobs.</p>
           <div style="text-align: center; margin: 30px 0;">
             <a href="${resetUrl}" style="background: #2563eb; color: white; padding: 14px 28px; text-decoration: none; border-radius: 8px; font-weight: bold;">
@@ -325,24 +347,151 @@ const sendPasswordResetEmail = async ({ recipient, name, resetUrl }) => {
           <p style="color: #666; font-size: 12px;">Â© ${new Date().getFullYear()} Coimbatore Jobs by Cispro</p>
         </div>
       `,
-      cc: [process.env.MAIL_SECURITY] // Provision for security@ or other
+      cc: [process.env.MAIL_SECURITY], // Provision for security@ or other
     });
     console.log(`Password reset email sent to ${recipient}`);
   } catch (error) {
-    console.error('Password reset email failed:', error);
-    throw new Error('Failed to send password reset email');
+    console.error("Password reset email failed:", error);
+    throw new Error("Failed to send password reset email");
   }
 };
 
+const sendEmployerAccessInvitationEmail = async ({
+  recipient,
+  name,
+  invitedBy,
+  setupUrl,
+  expiresInHours = 24,
+}) => {
+  if (!recipient || !setupUrl) {
+    throw new Error("Recipient email and password setup URL are required");
+  }
+
+  const safeName = escapeHtml(name || "there");
+
+  const safeInvitedBy = escapeHtml(invitedBy || "Your company administrator");
+
+  await sendMail({
+    to: recipient,
+
+    subject: "You have been invited to CoimbatoreJobs",
+
+    text: `
+Hello ${name || "there"},
+
+${invitedBy || "Your company administrator"} has created a CoimbatoreJobs dashboard account for you.
+
+Create your password using the following link:
+
+${setupUrl}
+
+This link expires in ${expiresInHours} hours and can only be used once.
+`,
+
+    html: `
+      <div style="
+        font-family: Arial, sans-serif;
+        max-width: 620px;
+        margin: 0 auto;
+        color: #253047;
+        border: 1px solid #e8eaf0;
+        border-radius: 12px;
+        overflow: hidden;
+      ">
+
+        <div style="
+          background: #ad684d;
+          padding: 24px 28px;
+          color: #ffffff;
+        ">
+          <h2>Welcome to CoimbatoreJobs</h2>
+          <p>Your dashboard access is ready to set up.</p>
+        </div>
+
+        <div style="padding: 28px;">
+
+          <p>Hello ${safeName},</p>
+
+          <p>
+            ${safeInvitedBy} has created a
+            CoimbatoreJobs dashboard access account for you.
+          </p>
+
+          <p>
+            Create your password to activate your account.
+          </p>
+
+          <div style="
+            text-align: center;
+            margin: 30px 0;
+          ">
+            <a
+              href="${setupUrl}"
+              style="
+                display: inline-block;
+                background: #ad684d;
+                color: #ffffff;
+                padding: 14px 28px;
+                text-decoration: none;
+                border-radius: 7px;
+                font-weight: 700;
+              "
+            >
+              Set Your Password
+            </a>
+          </div>
+
+          <p style="
+            font-size: 13px;
+            color: #64748b;
+          ">
+            This one-time link expires in
+            ${expiresInHours} hours.
+          </p>
+
+          <p style="
+            font-size: 12px;
+            color: #94a3b8;
+            word-break: break-all;
+          ">
+            If the button does not work, open this link:
+            ${setupUrl}
+          </p>
+
+        </div>
+
+        <div style="
+          padding: 16px 28px;
+          background: #f8f8fa;
+          color: #64748b;
+          font-size: 12px;
+          text-align: center;
+        ">
+          © ${new Date().getFullYear()}
+          CoimbatoreJobs by Cispro.
+          All rights reserved.
+        </div>
+
+      </div>
+    `,
+  });
+};
+
 // Candidate/Employer login OTP email
-const sendLoginOtpEmail = async ({ recipient, name, otp, expiresInMinutes = 10, role = 'candidate' }) => {
+const sendLoginOtpEmail = async ({
+  recipient,
+  name,
+  otp,
+  expiresInMinutes = 10,
+  role = "candidate",
+}) => {
   try {
-    if (!recipient) throw new Error('Recipient email is missing');
-    const roleLabel = role === 'employer' ? 'Employer' : 'Candidate';
+    if (!recipient) throw new Error("Recipient email is missing");
+    const roleLabel = role === "employer" ? "Employer" : "Candidate";
 
     await sendMail({
       to: recipient,
-      subject: 'Your Coimbatore Jobs login OTP',
+      subject: "Your Coimbatore Jobs login OTP",
       html: `
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #1e293b;">
           <h2 style="color: #2563eb;">${roleLabel} Login Verification</h2>
@@ -366,18 +515,18 @@ const sendLoginOtpEmail = async ({ recipient, name, otp, expiresInMinutes = 10, 
     console.log(`${roleLabel} login OTP email sent to ${recipient}`);
   } catch (error) {
     console.error(`Failed to send login OTP to ${recipient}:`, error);
-    throw new Error('Failed to send login OTP email');
+    throw new Error("Failed to send login OTP email");
   }
 };
 
 // Send welcome email to new user
 const sendWelcomeEmail = async ({ recipient, name }) => {
   try {
-    if (!recipient) throw new Error('Recipient email is missing');
-     await sendMail({
+    if (!recipient) throw new Error("Recipient email is missing");
+    await sendMail({
       from: `"Welcome to Coimbatore Jobs" <${defaultFromAddress}>`,
       to: recipient,
-      subject: 'Welcome to Coimbatore Jobs - Your Registration is Successful!',
+      subject: "Welcome to Coimbatore Jobs - Your Registration is Successful!",
       html: `
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #1e293b;">
           <h2 style="color: #2563eb;">Welcome, ${name}!</h2>
@@ -410,7 +559,7 @@ const sendWelcomeEmail = async ({ recipient, name }) => {
           </p>
         </div>
       `,
-      cc: [process.env.MAIL_SUPPORT] // Provision for support@ or other
+      cc: [process.env.MAIL_SUPPORT], // Provision for support@ or other
     });
     console.log(`Welcome email sent to ${recipient}`);
   } catch (error) {
@@ -421,72 +570,77 @@ const sendWelcomeEmail = async ({ recipient, name }) => {
 // Helper to get status color & icon
 const getStatusStyle = (eventType) => {
   switch (eventType) {
-    case 'job_posted':
-      return { color: '#2563eb', icon: '🧾', label: 'Job Posted' };
-    case 'job_applied':
-      return { color: '#7c3aed', icon: '📨', label: 'Job Applied' };
-    case 'approved':
-      return { color: '#22c55e', icon: 'âœ…', label: 'Approved' };
-    case 'rejected':
-      return { color: '#ef4444', icon: 'âŒ', label: 'Rejected' };
-    case 'deleted':
-      return { color: '#ef4444', icon: 'ðŸ—‘ï¸', label: 'Deleted' };
-    case 'password_reset':
-      return { color: '#f59e0b', icon: 'ðŸ”‘', label: 'Password Reset' };
-    case 'create_profile':
-      return { color: '#0bf5f5', icon: 'ðŸ‘', label: 'Create Profile' };
-    case 'new_registration':
+    case "job_posted":
+      return { color: "#2563eb", icon: "🧾", label: "Job Posted" };
+    case "job_applied":
+      return { color: "#7c3aed", icon: "📨", label: "Job Applied" };
+    case "approved":
+      return { color: "#22c55e", icon: "âœ…", label: "Approved" };
+    case "rejected":
+      return { color: "#ef4444", icon: "âŒ", label: "Rejected" };
+    case "deleted":
+      return { color: "#ef4444", icon: "ðŸ—‘ï¸", label: "Deleted" };
+    case "password_reset":
+      return { color: "#f59e0b", icon: "ðŸ”‘", label: "Password Reset" };
+    case "create_profile":
+      return { color: "#0bf5f5", icon: "ðŸ‘", label: "Create Profile" };
+    case "new_registration":
     default:
-      return { color: '#3b82f6', icon: 'ðŸ””', label: 'New Registration' };
+      return { color: "#3b82f6", icon: "ðŸ””", label: "New Registration" };
   }
 };
 
 // Unified superadmin alert sender (used for all events)
 const sendSuperadminAlertEmail = async ({
   superadminEmail,
-  eventType = 'new_registration', // approved, rejected, deleted, password_reset, new_registration, job_posted, job_applied
+  eventType = "new_registration", // approved, rejected, deleted, password_reset, new_registration, job_posted, job_applied
   userEmail,
   userRole,
-  message = '',
-  actorEmail = '', // who performed the action (admin/hr-admin)
-  dashboardLink = `${process.env.FRONTEND_URL}/super-admin/user-status`
+  message = "",
+  actorEmail = "", // who performed the action (admin/hr-admin)
+  dashboardLink = `${process.env.FRONTEND_URL}/super-admin/user-status`,
 }) => {
   try {
-    if (!superadminEmail) throw new Error('Superadmin email not configured');
+    if (!superadminEmail) throw new Error("Superadmin email not configured");
     const recipients = getAdminAlertRecipients(
       superadminEmail,
-      process.env.MAIL_ALERT_CC === 'true' ? [process.env.MAIL_GENERAL, process.env.MAIL_SECURITY] : [],
-      process.env.MAIL_ADMIN_BLOCKED_RECIPIENTS
+      process.env.MAIL_ALERT_CC === "true"
+        ? [process.env.MAIL_GENERAL, process.env.MAIL_SECURITY]
+        : [],
+      process.env.MAIL_ADMIN_BLOCKED_RECIPIENTS,
     );
     if (!recipients.to.length) {
-      console.log(`Admin alert skipped: primary recipient excluded (${eventType})`);
+      console.log(
+        `Admin alert skipped: primary recipient excluded (${eventType})`,
+      );
       return;
     }
 
     const { color, icon, label } = getStatusStyle(eventType);
-    const subjectPrefix = {
-      new_registration: 'New User Registered',
-      approved: 'User / Profile Approved',
-      rejected: 'User / Profile Rejected',
-      deleted: 'User / Profile Deleted',
-      password_reset: 'User Password Reset by Admin',
-      create_profile: 'New Profile Created',
-      job_posted: 'New Job Posted',
-      job_applied: 'New Job Application'
-    }[eventType] || 'Platform Alert';
+    const subjectPrefix =
+      {
+        new_registration: "New User Registered",
+        approved: "User / Profile Approved",
+        rejected: "User / Profile Rejected",
+        deleted: "User / Profile Deleted",
+        password_reset: "User Password Reset by Admin",
+        create_profile: "New Profile Created",
+        job_posted: "New Job Posted",
+        job_applied: "New Job Application",
+      }[eventType] || "Platform Alert";
 
     const html = `
       <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #1e293b;">
         <h2 style="color: ${color};">${icon} ${label} Alert</h2>
         
-        <p>A ${eventType.replace('_', ' ')} event occurred on Coimbatore Jobs:</p>
+        <p>A ${eventType.replace("_", " ")} event occurred on Coimbatore Jobs:</p>
         
         <div style="background: #f8fafc; padding: 20px; border-radius: 8px; margin: 20px 0; border-left: 5px solid ${color};">
           <p><strong>User Email:</strong> ${userEmail}</p>
-          <p><strong>Role:</strong> ${userRole ? userRole.charAt(0).toUpperCase() + userRole.slice(1) : 'User'}</p>
-          ${actorEmail ? `<p><strong>Performed by:</strong> ${actorEmail}</p>` : ''}
-          <p><strong>Time:</strong> ${new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}</p>
-          ${message ? `<p><strong>Details:</strong> ${message}</p>` : ''}
+          <p><strong>Role:</strong> ${userRole ? userRole.charAt(0).toUpperCase() + userRole.slice(1) : "User"}</p>
+          ${actorEmail ? `<p><strong>Performed by:</strong> ${actorEmail}</p>` : ""}
+          <p><strong>Time:</strong> ${new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}</p>
+          ${message ? `<p><strong>Details:</strong> ${message}</p>` : ""}
         </div>
         
         <div style="text-align: center; margin: 30px 0;">
@@ -510,12 +664,12 @@ const sendSuperadminAlertEmail = async ({
     await sendMail({
       from: `"System Alert" <${defaultFromAddress}>`,
       to: recipients.to,
-      subject: `${subjectPrefix}: ${userEmail || 'Unknown'} (${userRole || 'User'})`,
+      subject: `${subjectPrefix}: ${userEmail || "Unknown"} (${userRole || "User"})`,
       html,
       // Do not fan out every admin alert to general/security mailboxes. A
       // single stale CC address creates a SES bounce even when the main alert
       // recipient is valid. Opt in only when these are confirmed mailboxes.
-      cc: recipients.cc
+      cc: recipients.cc,
     });
 
     console.log(`Superadmin alert sent: ${eventType} for ${userEmail}`);
@@ -527,33 +681,35 @@ const sendSuperadminAlertEmail = async ({
 // Send user status update email (approved/rejected)
 const sendUserStatusUpdateEmail = async ({ recipient, name, status, role }) => {
   try {
-    if (!recipient) throw new Error('Recipient email is missing');
-    const isCandidateApproved = role === 'candidate' && status === 'approved';
+    if (!recipient) throw new Error("Recipient email is missing");
+    const isCandidateApproved = role === "candidate" && status === "approved";
     await sendMail({
       from: `"Account Update" <${defaultFromAddress}>`,
       to: recipient,
       subject: `Your ${role} Account Status Updated`,
       html: `
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #1e293b;">
-          <h2 style="color: ${status === 'approved' ? '#22c55e' : '#ef4444'};">Account Status Update</h2>
+          <h2 style="color: ${status === "approved" ? "#22c55e" : "#ef4444"};">Account Status Update</h2>
           
           <p>Dear ${name},</p>
           <p>Your ${role} account on Coimbatore Jobs has been <strong>${status}</strong>.</p>
           
           <div style="background: #f8fafc; padding: 20px; border-radius: 8px; margin: 20px 0;">
             <p>
-              ${isCandidateApproved
-                ? 'Your candidate account has been approved. Please logout and login again, then go to My Profile to create your candidate profile.'
-                : status === 'approved' 
-                ? 'You can now log in and start using our platform.'
-                : 'If you believe this is an error, please contact support.'}
+              ${
+                isCandidateApproved
+                  ? "Your candidate account has been approved. Please logout and login again, then go to My Profile to create your candidate profile."
+                  : status === "approved"
+                    ? "You can now log in and start using our platform."
+                    : "If you believe this is an error, please contact support."
+              }
             </p>
           </div>
           
           <div style="text-align: center; margin: 30px 0;">
-            <a href="${process.env.FRONTEND_URL}${status === 'approved' ? '/login' : '/support'}"
-               style="background: ${status === 'approved' ? '#22c55e' : '#ef4444'}; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px;">
-              ${status === 'approved' ? 'Log In Now' : 'Contact Support'}
+            <a href="${process.env.FRONTEND_URL}${status === "approved" ? "/login" : "/support"}"
+               style="background: ${status === "approved" ? "#22c55e" : "#ef4444"}; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px;">
+              ${status === "approved" ? "Log In Now" : "Contact Support"}
             </a>
           </div>
           
@@ -566,7 +722,7 @@ const sendUserStatusUpdateEmail = async ({ recipient, name, status, role }) => {
           </p>
         </div>
       `,
-      cc: []
+      cc: [],
     });
     console.log(`User status update (${status}) sent to ${recipient}`);
   } catch (error) {
@@ -577,11 +733,11 @@ const sendUserStatusUpdateEmail = async ({ recipient, name, status, role }) => {
 // Send password reset success email
 const sendPasswordResetSuccessEmail = async ({ recipient, name }) => {
   try {
-    if (!recipient) throw new Error('Recipient email is missing');
+    if (!recipient) throw new Error("Recipient email is missing");
     await sendMail({
       from: `"Security Alert" <${defaultFromAddress}>`,
       to: recipient,
-      subject: 'Password Reset Successful',
+      subject: "Password Reset Successful",
       html: `
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #1e293b;">
           <h2 style="color: #22c55e;">Password Reset Complete</h2>
@@ -609,22 +765,25 @@ const sendPasswordResetSuccessEmail = async ({ recipient, name }) => {
           </p>
         </div>
       `,
-      cc: [process.env.MAIL_SECURITY] // Provision for report@
+      cc: [process.env.MAIL_SECURITY], // Provision for report@
     });
     console.log(`Password reset success email sent to ${recipient}`);
   } catch (error) {
-    console.error(`Failed to send password reset success email to ${recipient}:`, error);
+    console.error(
+      `Failed to send password reset success email to ${recipient}:`,
+      error,
+    );
   }
 };
 
 // Send admin-initiated password reset email
 const sendAdminPasswordResetEmail = async ({ recipient, name, adminEmail }) => {
   try {
-    if (!recipient) throw new Error('Recipient email is missing');
+    if (!recipient) throw new Error("Recipient email is missing");
     await sendMail({
       from: `"Admin Notification" <${defaultFromAddress}>`,
       to: recipient,
-      subject: 'Your Password Has Been Reset by Admin',
+      subject: "Your Password Has Been Reset by Admin",
       html: `
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #1e293b;">
           <h2 style="color: #ef4444;">Password Reset Notification</h2>
@@ -652,22 +811,30 @@ const sendAdminPasswordResetEmail = async ({ recipient, name, adminEmail }) => {
           </p>
         </div>
       `,
-      cc: [process.env.MAIL_SECURITY, process.env.MAIL_SUPPORT] // Provisions for report@ and support@
+      cc: [process.env.MAIL_SECURITY, process.env.MAIL_SUPPORT], // Provisions for report@ and support@
     });
     console.log(`Admin password reset email sent to ${recipient}`);
   } catch (error) {
-    console.error(`Failed to send admin password reset email to ${recipient}:`, error);
+    console.error(
+      `Failed to send admin password reset email to ${recipient}:`,
+      error,
+    );
   }
 };
 
 // Send profile deletion email
-const sendProfileDeletionEmail = async ({ recipient, name, role, deletedBy }) => {
+const sendProfileDeletionEmail = async ({
+  recipient,
+  name,
+  role,
+  deletedBy,
+}) => {
   try {
-    if (!recipient) throw new Error('Recipient email is missing');
+    if (!recipient) throw new Error("Recipient email is missing");
     await sendMail({
       from: `"Account Update" <${defaultFromAddress}>`,
       to: recipient,
-      subject: 'Your Profile Has Been Deleted',
+      subject: "Your Profile Has Been Deleted",
       html: `
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #1e293b;">
           <h2 style="color: #ef4444;">Profile Deletion Notification</h2>
@@ -695,11 +862,14 @@ const sendProfileDeletionEmail = async ({ recipient, name, role, deletedBy }) =>
           </p>
         </div>
       `,
-      cc: [process.env.MAIL_PRIVACY, process.env.MAIL_SUPPORT] // Provisions for privacy@ and support@
+      cc: [process.env.MAIL_PRIVACY, process.env.MAIL_SUPPORT], // Provisions for privacy@ and support@
     });
     console.log(`Profile deletion email sent to ${recipient}`);
   } catch (error) {
-    console.error(`Failed to send profile deletion email to ${recipient}:`, error);
+    console.error(
+      `Failed to send profile deletion email to ${recipient}:`,
+      error,
+    );
   }
 };
 
@@ -708,15 +878,15 @@ const sendCandidateAccountDeletedAlertEmail = async ({
   candidateName,
   candidateEmail,
   deletedBy,
-  deletedByRole = 'admin',
+  deletedByRole = "admin",
 }) => {
   try {
-    if (!recipient) throw new Error('Recipient email is missing');
+    if (!recipient) throw new Error("Recipient email is missing");
 
     await sendMail({
       from: `"Account Alert" <${defaultFromAddress}>`,
       to: recipient,
-      subject: `Candidate Account Deleted: ${candidateEmail || candidateName || 'Unknown Candidate'}`,
+      subject: `Candidate Account Deleted: ${candidateEmail || candidateName || "Unknown Candidate"}`,
       html: `
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #1e293b;">
           <h2 style="color: #ef4444;">Candidate Account Deleted</h2>
@@ -724,11 +894,11 @@ const sendCandidateAccountDeletedAlertEmail = async ({
           <p>A candidate account has been deleted on Coimbatore Jobs.</p>
 
           <div style="background: #f8fafc; padding: 20px; border-radius: 8px; margin: 20px 0; border-left: 5px solid #ef4444;">
-            <p><strong>Candidate Name:</strong> ${candidateName || 'N/A'}</p>
-            <p><strong>Candidate Email:</strong> ${candidateEmail || 'N/A'}</p>
-            <p><strong>Deleted By:</strong> ${deletedBy || 'N/A'}</p>
-            <p><strong>Deleted By Role:</strong> ${deletedByRole || 'admin'}</p>
-            <p><strong>Deleted At:</strong> ${new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}</p>
+            <p><strong>Candidate Name:</strong> ${candidateName || "N/A"}</p>
+            <p><strong>Candidate Email:</strong> ${candidateEmail || "N/A"}</p>
+            <p><strong>Deleted By:</strong> ${deletedBy || "N/A"}</p>
+            <p><strong>Deleted By Role:</strong> ${deletedByRole || "admin"}</p>
+            <p><strong>Deleted At:</strong> ${new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}</p>
           </div>
 
           <p>This is an automated account deletion alert for admin, privacy, and security monitoring.</p>
@@ -745,36 +915,46 @@ const sendCandidateAccountDeletedAlertEmail = async ({
 
     console.log(`Candidate deletion alert sent to ${recipient}`);
   } catch (error) {
-    console.error(`Failed to send candidate deletion alert to ${recipient}:`, error);
+    console.error(
+      `Failed to send candidate deletion alert to ${recipient}:`,
+      error,
+    );
   }
 };
 
 // Send company profile status update email
-const sendCompanyProfileStatusEmail = async ({ recipient, name, companyName, status, rejectionReason, dashboardUrl }) => {
+const sendCompanyProfileStatusEmail = async ({
+  recipient,
+  name,
+  companyName,
+  status,
+  rejectionReason,
+  dashboardUrl,
+}) => {
   try {
-    if (!recipient) throw new Error('Recipient email is missing');
+    if (!recipient) throw new Error("Recipient email is missing");
     await sendMail({
       from: `"Profile Update" <${defaultFromAddress}>`,
       to: recipient,
       subject: `Your Company Profile Status: ${status.charAt(0).toUpperCase() + status.slice(1)}`,
       html: `
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #1e293b;">
-          <h2 style="color: ${status === 'approved' ? '#22c55e' : '#ef4444'};">Company Profile Update</h2>
+          <h2 style="color: ${status === "approved" ? "#22c55e" : "#ef4444"};">Company Profile Update</h2>
           
           <p>Dear ${name},</p>
           <p>Your company profile for <strong>${companyName}</strong> has been <strong>${status}</strong>.</p>
           
           <div style="background: #f8fafc; padding: 20px; border-radius: 8px; margin: 20px 0;">
             ${
-              status === 'approved'
-                ? '<p>You can now post jobs and manage your company page.</p>'
-                : `<p>Reason: ${rejectionReason || 'N/A'}</p><p>Please update and resubmit your profile.</p>`
+              status === "approved"
+                ? "<p>You can now post jobs and manage your company page.</p>"
+                : `<p>Reason: ${rejectionReason || "N/A"}</p><p>Please update and resubmit your profile.</p>`
             }
           </div>
           
           <div style="text-align: center; margin: 30px 0;">
             <a href="${dashboardUrl}"
-               style="background: ${status === 'approved' ? '#22c55e' : '#ef4444'}; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px;">
+               style="background: ${status === "approved" ? "#22c55e" : "#ef4444"}; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px;">
               Go to Dashboard
             </a>
           </div>
@@ -788,40 +968,49 @@ const sendCompanyProfileStatusEmail = async ({ recipient, name, companyName, sta
           </p>
         </div>
       `,
-      cc: [process.env.MAIL_EMPLOYERS] // Provision for employers@
+      cc: [process.env.MAIL_EMPLOYERS], // Provision for employers@
     });
     console.log(`Company profile status (${status}) sent to ${recipient}`);
   } catch (error) {
-    console.error(`Failed to send company profile status email to ${recipient}:`, error);
+    console.error(
+      `Failed to send company profile status email to ${recipient}:`,
+      error,
+    );
   }
 };
 
 // Send candidate profile status update email
-const sendCandidateProfileStatusEmail = async ({ recipient, name, status, rejectionReason, dashboardUrl }) => {
+const sendCandidateProfileStatusEmail = async ({
+  recipient,
+  name,
+  status,
+  rejectionReason,
+  dashboardUrl,
+}) => {
   try {
-    if (!recipient) throw new Error('Recipient email is missing');
+    if (!recipient) throw new Error("Recipient email is missing");
     await sendMail({
       from: `"Profile Update" <${defaultFromAddress}>`,
       to: recipient,
       subject: `Your Candidate Profile Status: ${status.charAt(0).toUpperCase() + status.slice(1)}`,
       html: `
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #1e293b;">
-          <h2 style="color: ${status === 'approved' ? '#22c55e' : '#ef4444'};">Candidate Profile Update</h2>
+          <h2 style="color: ${status === "approved" ? "#22c55e" : "#ef4444"};">Candidate Profile Update</h2>
           
           <p>Dear ${name},</p>
           <p>Your candidate profile has been <strong>${status}</strong>.</p>
           
           <div style="background: #f8fafc; padding: 20px; border-radius: 8px; margin: 20px 0;">
             ${
-              status === 'approved'
-                ? '<p>You can now apply for jobs and be visible to employers.</p>'
-                : `<p>Reason: ${rejectionReason || 'N/A'}</p><p>Please update and resubmit your profile.</p>`
+              status === "approved"
+                ? "<p>You can now apply for jobs and be visible to employers.</p>"
+                : `<p>Reason: ${rejectionReason || "N/A"}</p><p>Please update and resubmit your profile.</p>`
             }
           </div>
           
           <div style="text-align: center; margin: 30px 0;">
             <a href="${dashboardUrl}"
-               style="background: ${status === 'approved' ? '#22c55e' : '#ef4444'}; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px;">
+               style="background: ${status === "approved" ? "#22c55e" : "#ef4444"}; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px;">
               Go to Dashboard
             </a>
           </div>
@@ -835,22 +1024,25 @@ const sendCandidateProfileStatusEmail = async ({ recipient, name, status, reject
           </p>
         </div>
       `,
-      cc: [process.env.MAIL_SUPPORT] // Provision for support@
+      cc: [process.env.MAIL_SUPPORT], // Provision for support@
     });
     console.log(`Candidate profile status (${status}) sent to ${recipient}`);
   } catch (error) {
-    console.error(`Failed to send candidate profile status email to ${recipient}:`, error);
+    console.error(
+      `Failed to send candidate profile status email to ${recipient}:`,
+      error,
+    );
   }
 };
 
-// CONTACT FORM EMAILS 
+// CONTACT FORM EMAILS
 export const sendContactEmails = async ({
   name,
   email,
   subject,
   message,
   formType,
-  ipAddress
+  ipAddress,
 }) => {
   // Admin email
   const adminHtml = `
@@ -871,7 +1063,7 @@ export const sendContactEmails = async ({
     subject: `New Contact Inquiry (${formType})`,
     html: adminHtml,
     replyTo: email,
-    cc: isProd ? [] : [process.env.MAIL_SUPPORT]
+    cc: isProd ? [] : [process.env.MAIL_SUPPORT],
   });
 
   // User auto-reply
@@ -883,30 +1075,36 @@ export const sendContactEmails = async ({
     <strong>24â€“48 hours</strong>.</p>
 
     <blockquote style="background:#f8fafc;padding:10px;border-left:4px solid #2563eb">
-      ${message.substring(0, 200)}${message.length > 200 ? '...' : ''}
+      ${message.substring(0, 200)}${message.length > 200 ? "..." : ""}
     </blockquote>
 
     <p>Regards,<br />
     <strong>Coimbatore Jobs Team</strong></p>
   `;
 
-   // Small delay only for local Gmail/Mailtrap testing.
+  // Small delay only for local Gmail/Mailtrap testing.
   if (!isProd) {
-    await new Promise(resolve => setTimeout(resolve, 8000));
+    await new Promise((resolve) => setTimeout(resolve, 8000));
   }
 
   await sendMail({
     to: email,
-    subject: 'We received your message â€“ Coimbatore Jobs',
-    html: userHtml
+    subject: "We received your message â€“ Coimbatore Jobs",
+    html: userHtml,
   });
 };
 
-
 // Send job application notification email to employer
-const sendJobApplicationNotificationEmail = async ({ employerEmail, employerName, candidateName, jobTitle, companyName, dashboardLink }) => {
+const sendJobApplicationNotificationEmail = async ({
+  employerEmail,
+  employerName,
+  candidateName,
+  jobTitle,
+  companyName,
+  dashboardLink,
+}) => {
   try {
-    if (!employerEmail) throw new Error('Employer email is missing');
+    if (!employerEmail) throw new Error("Employer email is missing");
     await sendMail({
       from: `"Job Application Alert" <${defaultFromAddress}>`,
       to: employerEmail,
@@ -942,11 +1140,14 @@ const sendJobApplicationNotificationEmail = async ({ employerEmail, employerName
             &copy; ${new Date().getFullYear()} Coimbatore Jobs by Cispro. All rights reserved.
           </p>
         </div>
-      `
+      `,
     });
     console.log(`Job application notification sent to ${employerEmail}`);
   } catch (error) {
-    console.error(`Failed to send job application notification to ${employerEmail}:`, error);
+    console.error(
+      `Failed to send job application notification to ${employerEmail}:`,
+      error,
+    );
   }
 };
 
@@ -960,10 +1161,12 @@ const sendEmployerApplicantsReleasedEmail = async ({
   dashboardLink,
 }) => {
   try {
-    if (!employerEmail) throw new Error('Employer email is missing');
+    if (!employerEmail) throw new Error("Employer email is missing");
 
     const safeReleasedCount = Number(releasedCount || 0);
-    const safeTotalReleasedCount = Number(totalReleasedCount || safeReleasedCount);
+    const safeTotalReleasedCount = Number(
+      totalReleasedCount || safeReleasedCount,
+    );
 
     await sendMail({
       from: `"Coimbatore Jobs Applications" <${defaultFromAddress}>`,
@@ -972,12 +1175,12 @@ const sendEmployerApplicantsReleasedEmail = async ({
       html: `
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #1e293b;">
           <h2 style="color: #2563eb;">Candidates Are Ready to Review</h2>
-          <p>Dear ${escapeHtml(employerName || 'Employer')},</p>
+          <p>Dear ${escapeHtml(employerName || "Employer")},</p>
           <p>Our admin team has reviewed and released candidates for your job role.</p>
 
           <div style="background: #f0f9ff; padding: 20px; border-radius: 8px; margin: 20px 0; border-left: 4px solid #2563eb;">
-            <p style="margin: 5px 0;"><strong>Job Title:</strong> ${escapeHtml(jobTitle || 'Job Role')}</p>
-            <p style="margin: 5px 0;"><strong>Company:</strong> ${escapeHtml(companyName || 'Company')}</p>
+            <p style="margin: 5px 0;"><strong>Job Title:</strong> ${escapeHtml(jobTitle || "Job Role")}</p>
+            <p style="margin: 5px 0;"><strong>Company:</strong> ${escapeHtml(companyName || "Company")}</p>
             <p style="margin: 5px 0;"><strong>New Candidates Released:</strong> ${safeReleasedCount}</p>
             <p style="margin: 5px 0;"><strong>Total Candidates Available:</strong> ${safeTotalReleasedCount}</p>
           </div>
@@ -999,14 +1202,23 @@ const sendEmployerApplicantsReleasedEmail = async ({
     });
     console.log(`Released applicants email sent to ${employerEmail}`);
   } catch (error) {
-    console.error(`Failed to send released applicants email to ${employerEmail}:`, error);
+    console.error(
+      `Failed to send released applicants email to ${employerEmail}:`,
+      error,
+    );
   }
 };
 
 // Send job application confirmation email to candidate
-const sendCandidateApplicationConfirmationEmail = async ({ candidateEmail, candidateName, jobTitle, companyName, jobId }) => {
+const sendCandidateApplicationConfirmationEmail = async ({
+  candidateEmail,
+  candidateName,
+  jobTitle,
+  companyName,
+  jobId,
+}) => {
   try {
-    if (!candidateEmail) throw new Error('Candidate email is missing');
+    if (!candidateEmail) throw new Error("Candidate email is missing");
     await sendMail({
       from: `"Application Confirmation" <${defaultFromAddress}>`,
       to: candidateEmail,
@@ -1050,41 +1262,54 @@ const sendCandidateApplicationConfirmationEmail = async ({ candidateEmail, candi
             &copy; ${new Date().getFullYear()} Coimbatore Jobs by Cispro. All rights reserved.
           </p>
         </div>
-      `
+      `,
     });
     console.log(`Application confirmation sent to ${candidateEmail}`);
   } catch (error) {
-    console.error(`Failed to send application confirmation to ${candidateEmail}:`, error);
+    console.error(
+      `Failed to send application confirmation to ${candidateEmail}:`,
+      error,
+    );
   }
 };
 
 // Send job application status update email to candidate
-const sendApplicationStatusUpdateEmail = async ({ candidateEmail, candidateName, jobTitle, companyName, status }) => {
+const sendApplicationStatusUpdateEmail = async ({
+  candidateEmail,
+  candidateName,
+  jobTitle,
+  companyName,
+  status,
+}) => {
   try {
-    if (!candidateEmail) throw new Error('Candidate email is missing');
-    
-    let statusColor = '#6366f1';
-    let statusMessage = '';
-    let nextSteps = '';
-    
-    if (status === 'shortlisted') {
-      statusColor = '#22c55e';
-      statusMessage = 'Congratulations! Your application has been shortlisted!';
-      nextSteps = '<li>The employer will schedule an interview or next round soon</li><li>Check your email regularly for interview details</li><li>Prepare your profile and answers for potential interview questions</li>';
-    } else if (status === 'selected') {
-      statusColor = '#22c55e';
-      statusMessage = 'Great news! You have been selected for this job role.';
-      nextSteps = '<li>Open your Applied Jobs page and confirm whether you are joining this company</li><li>Review the offer details shared by the employer</li><li>Contact the employer or HR team for any clarifications</li>';
-    } else if (status === 'rejected') {
-      statusColor = '#ef4444';
-      statusMessage = 'Thank you for applying';
-      nextSteps = '<li>Don\'t be discouraged! This is part of the job search process</li><li>Continue applying to similar positions</li><li>Update your profile with new skills and experience</li><li>Explore other job opportunities on Coimbatore Jobs</li>';
-    } else if (status === 'reviewed') {
-      statusColor = '#f59e0b';
-      statusMessage = 'Your application is under review';
-      nextSteps = '<li>The employer is reviewing your application</li><li>You will receive an update soon</li><li>Check your email for further communication</li>';
+    if (!candidateEmail) throw new Error("Candidate email is missing");
+
+    let statusColor = "#6366f1";
+    let statusMessage = "";
+    let nextSteps = "";
+
+    if (status === "shortlisted") {
+      statusColor = "#22c55e";
+      statusMessage = "Congratulations! Your application has been shortlisted!";
+      nextSteps =
+        "<li>The employer will schedule an interview or next round soon</li><li>Check your email regularly for interview details</li><li>Prepare your profile and answers for potential interview questions</li>";
+    } else if (status === "selected") {
+      statusColor = "#22c55e";
+      statusMessage = "Great news! You have been selected for this job role.";
+      nextSteps =
+        "<li>Open your Applied Jobs page and confirm whether you are joining this company</li><li>Review the offer details shared by the employer</li><li>Contact the employer or HR team for any clarifications</li>";
+    } else if (status === "rejected") {
+      statusColor = "#ef4444";
+      statusMessage = "Thank you for applying";
+      nextSteps =
+        "<li>Don't be discouraged! This is part of the job search process</li><li>Continue applying to similar positions</li><li>Update your profile with new skills and experience</li><li>Explore other job opportunities on Coimbatore Jobs</li>";
+    } else if (status === "reviewed") {
+      statusColor = "#f59e0b";
+      statusMessage = "Your application is under review";
+      nextSteps =
+        "<li>The employer is reviewing your application</li><li>You will receive an update soon</li><li>Check your email for further communication</li>";
     }
-    
+
     await sendMail({
       from: `"Application Status Update" <${defaultFromAddress}>`,
       to: candidateEmail,
@@ -1096,7 +1321,7 @@ const sendApplicationStatusUpdateEmail = async ({ candidateEmail, candidateName,
           <p>Dear ${candidateName},</p>
           <p>${statusMessage}</p>
           
-          <div style="background: ${statusColor === '#ef4444' ? '#fef2f2' : statusColor === '#f59e0b' ? '#fefce8' : '#f0fdf4'}; padding: 20px; border-radius: 8px; margin: 20px 0; border-left: 4px solid ${statusColor};">
+          <div style="background: ${statusColor === "#ef4444" ? "#fef2f2" : statusColor === "#f59e0b" ? "#fefce8" : "#f0fdf4"}; padding: 20px; border-radius: 8px; margin: 20px 0; border-left: 4px solid ${statusColor};">
             <p style="margin: 5px 0;"><strong>Position:</strong> ${jobTitle}</p>
             <p style="margin: 5px 0;"><strong>Company:</strong> ${companyName}</p>
             <p style="margin: 5px 0;"><strong>Status Update Date:</strong> ${new Date().toLocaleDateString()} at ${new Date().toLocaleTimeString()}</p>
@@ -1121,11 +1346,14 @@ const sendApplicationStatusUpdateEmail = async ({ candidateEmail, candidateName,
             &copy; ${new Date().getFullYear()} Coimbatore Jobs by Cispro. All rights reserved.
           </p>
         </div>
-      `
+      `,
     });
     console.log(`Application status update sent to ${candidateEmail}`);
   } catch (error) {
-    console.error(`Failed to send application status update to ${candidateEmail}:`, error);
+    console.error(
+      `Failed to send application status update to ${candidateEmail}:`,
+      error,
+    );
   }
 };
 
@@ -1137,7 +1365,7 @@ const sendJobAlertSetupConfirmationEmail = async ({
   industryLabel,
 }) => {
   try {
-    if (!recipient) throw new Error('Recipient email is missing');
+    if (!recipient) throw new Error("Recipient email is missing");
     const selectedRows = [
       roleLabel
         ? `<p style="margin: 6px 0;"><strong>Role:</strong> ${roleLabel}</p>`
@@ -1154,11 +1382,11 @@ const sendJobAlertSetupConfirmationEmail = async ({
 
     await sendMail({
       to: recipient,
-      subject: 'Job Alert Created Successfully',
+      subject: "Job Alert Created Successfully",
       html: `
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #1e293b;">
           <h2 style="color: #2563eb;">Job Alert is Active</h2>
-          <p>Hello ${name || 'Candidate'},</p>
+          <p>Hello ${name || "Candidate"},</p>
           <p>Your job alert has been created. We will notify you instantly when matching jobs are posted.</p>
           ${
             selectedRows
@@ -1170,26 +1398,29 @@ const sendJobAlertSetupConfirmationEmail = async ({
       `,
     });
   } catch (error) {
-    console.error(`Failed to send job alert setup email to ${recipient}:`, error);
+    console.error(
+      `Failed to send job alert setup email to ${recipient}:`,
+      error,
+    );
   }
 };
 
 // formatEmailValue operation.
 const formatEmailValue = (value) => {
-  if (Array.isArray(value)) return value.filter(Boolean).join(', ');
-  return value || '-';
+  if (Array.isArray(value)) return value.filter(Boolean).join(", ");
+  return value || "-";
 };
 
 // formatEmailDate operation.
 const formatEmailDate = (value) => {
-  if (!value) return '-';
+  if (!value) return "-";
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '-';
-  return date.toLocaleDateString('en-IN', {
-    timeZone: 'Asia/Kolkata',
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
+  if (Number.isNaN(date.getTime())) return "-";
+  return date.toLocaleDateString("en-IN", {
+    timeZone: "Asia/Kolkata",
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
   });
 };
 
@@ -1205,37 +1436,47 @@ const sendEmployerJobPostedEmail = async ({
   jobDetails = {},
 }) => {
   try {
-    if (!recipient) throw new Error('Employer email is missing');
+    if (!recipient) throw new Error("Employer email is missing");
     const actionLink = postedByAdmin
-      ? (dashboardLink || resolveFrontendBaseUrl('/employers-dashboard/manage-jobs'))
-      : (jobDetailsLink || dashboardLink || resolveFrontendBaseUrl());
-    const subjectPrefix = postedByAdmin ? 'Action Required: Approve Job Posted for Your Company' : 'Job Posted Successfully';
+      ? dashboardLink ||
+        resolveFrontendBaseUrl("/employers-dashboard/manage-jobs")
+      : jobDetailsLink || dashboardLink || resolveFrontendBaseUrl();
+    const subjectPrefix = postedByAdmin
+      ? "Action Required: Approve Job Posted for Your Company"
+      : "Job Posted Successfully";
     const introText = postedByAdmin
-      ? 'Coimbatore Jobs Administration has created a job post for your company. Please check the job details in your Manage Jobs page and approve it to publish the job.'
-      : 'Your new job has been posted successfully on Coimbatore Jobs.';
-    const titleText = postedByAdmin ? 'Please Approve This Job Post' : 'Your Job Post is Live';
+      ? "Coimbatore Jobs Administration has created a job post for your company. Please check the job details in your Manage Jobs page and approve it to publish the job."
+      : "Your new job has been posted successfully on Coimbatore Jobs.";
+    const titleText = postedByAdmin
+      ? "Please Approve This Job Post"
+      : "Your Job Post is Live";
     const detailRows = [
-      ['Job Title', jobTitle],
-      ['Company', companyName],
-      ['Job Type', jobDetails.jobType],
-      ['Experience', jobDetails.experience],
-      ['Salary', jobDetails.offeredSalary],
-      ['Industry', jobDetails.industry],
-      ['Functional Area', jobDetails.functionalArea],
-      ['Role', jobDetails.role],
-      ['Location', jobDetails.location],
-      ['Open Positions', jobDetails.positions],
-      ['Application Deadline', formatEmailDate(jobDetails.applicationDeadline)],
-      ['Posted On', new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })],
+      ["Job Title", jobTitle],
+      ["Company", companyName],
+      ["Job Type", jobDetails.jobType],
+      ["Experience", jobDetails.experience],
+      ["Salary", jobDetails.offeredSalary],
+      ["Industry", jobDetails.industry],
+      ["Functional Area", jobDetails.functionalArea],
+      ["Role", jobDetails.role],
+      ["Location", jobDetails.location],
+      ["Open Positions", jobDetails.positions],
+      ["Application Deadline", formatEmailDate(jobDetails.applicationDeadline)],
+      [
+        "Posted On",
+        new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }),
+      ],
     ]
-      .filter(([, value]) => formatEmailValue(value) !== '-')
-      .map(([label, value]) => `
+      .filter(([, value]) => formatEmailValue(value) !== "-")
+      .map(
+        ([label, value]) => `
         <tr>
           <td style="padding: 10px 12px; border-bottom: 1px solid #e2e8f0; color: #64748b; width: 42%;">${escapeHtml(label)}</td>
           <td style="padding: 10px 12px; border-bottom: 1px solid #e2e8f0; color: #0f172a; font-weight: 600;">${escapeHtml(formatEmailValue(value))}</td>
         </tr>
-      `)
-      .join('');
+      `,
+      )
+      .join("");
 
     await sendMail({
       from: `"Coimbatore Jobs Administration" <${defaultFromAddress}>`,
@@ -1248,18 +1489,18 @@ const sendEmployerJobPostedEmail = async ({
             <p style="margin: 8px 0 0; color: #cbd5e1;">Coimbatore Jobs</p>
           </div>
           <div style="border: 1px solid #e2e8f0; border-top: 0; padding: 26px; border-radius: 0 0 14px 14px;">
-            <p style="margin-top: 0;">Dear ${escapeHtml(employerName || 'Employer')},</p>
+            <p style="margin-top: 0;">Dear ${escapeHtml(employerName || "Employer")},</p>
             <p>${escapeHtml(introText)}</p>
             <table style="width: 100%; border-collapse: collapse; margin: 22px 0; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden;">
               <tbody>
                 ${detailRows}
               </tbody>
             </table>
-            <p>${postedByAdmin ? 'Click the button below to open Manage Jobs, review the details, and approve or ignore this job post.' : 'Please review the job details and let us know if any changes are required.'}</p>
+            <p>${postedByAdmin ? "Click the button below to open Manage Jobs, review the details, and approve or ignore this job post." : "Please review the job details and let us know if any changes are required."}</p>
             <div style="text-align: center; margin: 30px 0;">
               <a href="${escapeHtml(actionLink)}"
                  style="background: #2563eb; color: white; padding: 13px 24px; text-decoration: none; border-radius: 6px; display: inline-block; font-weight: 700;">
-                ${postedByAdmin ? 'Open Manage Jobs' : 'View Job Details'}
+                ${postedByAdmin ? "Open Manage Jobs" : "View Job Details"}
               </a>
             </div>
             <p style="margin-bottom: 0;">Regards,<br><strong>Coimbatore Jobs Administration</strong></p>
@@ -1268,11 +1509,14 @@ const sendEmployerJobPostedEmail = async ({
             </p>
           </div>
         </div>
-      `
+      `,
     });
     console.log(`Employer job-post confirmation sent to ${recipient}`);
   } catch (error) {
-    console.error(`Failed to send employer job-post confirmation to ${recipient}:`, error);
+    console.error(
+      `Failed to send employer job-post confirmation to ${recipient}:`,
+      error,
+    );
   }
 };
 
@@ -1281,12 +1525,12 @@ const sendDemandCandidateStatusEmail = async ({
   employerName,
   companyName,
   roleTitle,
-  statusLabel = 'Updated',
-  previousStatusLabel = '',
+  statusLabel = "Updated",
+  previousStatusLabel = "",
   dashboardLink,
 }) => {
   try {
-    if (!recipient) throw new Error('Recipient email is missing');
+    if (!recipient) throw new Error("Recipient email is missing");
 
     await sendMail({
       from: `"Candidate Demand Update" <${defaultFromAddress}>`,
@@ -1295,12 +1539,12 @@ const sendDemandCandidateStatusEmail = async ({
       html: `
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #1e293b;">
           <h2 style="color: #2563eb;">Candidate Enquiry Updated</h2>
-          <p>Dear ${employerName || 'Employer'},</p>
+          <p>Dear ${employerName || "Employer"},</p>
           <p>Your candidate demand enquiry for <strong>${roleTitle}</strong> has been updated by our admin team.</p>
           <div style="background: #f8fafc; padding: 20px; border-radius: 8px; margin: 20px 0; border-left: 4px solid #2563eb;">
-            <p style="margin: 5px 0;"><strong>Company:</strong> ${companyName || '-'}</p>
+            <p style="margin: 5px 0;"><strong>Company:</strong> ${companyName || "-"}</p>
             <p style="margin: 5px 0;"><strong>Requested role:</strong> ${roleTitle}</p>
-            ${previousStatusLabel ? `<p style="margin: 5px 0;"><strong>Previous status:</strong> ${previousStatusLabel}</p>` : ''}
+            ${previousStatusLabel ? `<p style="margin: 5px 0;"><strong>Previous status:</strong> ${previousStatusLabel}</p>` : ""}
             <p style="margin: 5px 0;"><strong>Current status:</strong> ${statusLabel}</p>
           </div>
           <p>Please log in to your employer dashboard to view your enquiry details and current status.</p>
@@ -1319,14 +1563,17 @@ const sendDemandCandidateStatusEmail = async ({
     });
     console.log(`Candidate demand update sent to ${recipient}`);
   } catch (error) {
-    console.error(`Failed to send candidate demand update to ${recipient}:`, error);
+    console.error(
+      `Failed to send candidate demand update to ${recipient}:`,
+      error,
+    );
   }
 };
 
 // formatReceiptCurrency operation.
-const formatReceiptCurrency = (amount = 0, currency = 'INR') =>
-  new Intl.NumberFormat('en-IN', {
-    style: 'currency',
+const formatReceiptCurrency = (amount = 0, currency = "INR") =>
+  new Intl.NumberFormat("en-IN", {
+    style: "currency",
     currency,
     maximumFractionDigits: 0,
   }).format(Number(amount || 0));
@@ -1336,25 +1583,29 @@ const sendPlanReceiptEmail = async ({
   employerName,
   planName,
   amount = 0,
-  currency = 'INR',
+  currency = "INR",
   receipt,
   paymentId,
   activatedAt,
   expiresAt,
   paymentMode,
   billingDetails = {},
-  accountEmail = '',
+  accountEmail = "",
   attachments = [],
 }) => {
   try {
-    if (!recipient) throw new Error('Recipient email is missing');
+    if (!recipient) throw new Error("Recipient email is missing");
 
     const activatedDate = activatedAt
-      ? new Date(activatedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })
-      : new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
+      ? new Date(activatedAt).toLocaleString("en-IN", {
+          timeZone: "Asia/Kolkata",
+        })
+      : new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata" });
     const expiryDate = expiresAt
-      ? new Date(expiresAt).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' })
-      : 'No expiry';
+      ? new Date(expiresAt).toLocaleDateString("en-IN", {
+          timeZone: "Asia/Kolkata",
+        })
+      : "No expiry";
 
     await sendMail({
       from: `"Coimbatore Jobs Receipts" <${defaultFromAddress}>`,
@@ -1367,37 +1618,53 @@ const sendPlanReceiptEmail = async ({
             <p style="margin: 8px 0 0; color: #f6d7bd;">Your employer plan has been activated successfully.</p>
           </div>
           <div style="border: 1px solid #eadfd2; border-top: 0; padding: 26px; border-radius: 0 0 14px 14px;">
-            <p>Dear ${employerName || 'Employer'},</p>
+            <p>Dear ${employerName || "Employer"},</p>
             <p>Thank you for choosing the <strong>${planName}</strong> plan.</p>
             <table style="width: 100%; border-collapse: collapse; margin: 22px 0;">
               <tbody>
-                ${billingDetails?.companyName ? `
+                ${
+                  billingDetails?.companyName
+                    ? `
                 <tr>
                   <td style="padding: 12px; border: 1px solid #f0e7dc; background: #fffaf4;"><strong>Company</strong></td>
                   <td style="padding: 12px; border: 1px solid #f0e7dc;">${escapeHtml(billingDetails.companyName)}</td>
                 </tr>
-                ` : ''}
-                ${billingDetails?.email ? `
+                `
+                    : ""
+                }
+                ${
+                  billingDetails?.email
+                    ? `
                 <tr>
                   <td style="padding: 12px; border: 1px solid #f0e7dc; background: #fffaf4;"><strong>Billing Email</strong></td>
                   <td style="padding: 12px; border: 1px solid #f0e7dc;">${escapeHtml(billingDetails.email)}</td>
                 </tr>
-                ` : ''}
-                ${accountEmail ? `
+                `
+                    : ""
+                }
+                ${
+                  accountEmail
+                    ? `
                 <tr>
                   <td style="padding: 12px; border: 1px solid #f0e7dc; background: #fffaf4;"><strong>Account Email</strong></td>
                   <td style="padding: 12px; border: 1px solid #f0e7dc;">${escapeHtml(accountEmail)}</td>
                 </tr>
-                ` : ''}
-                ${billingDetails?.phone ? `
+                `
+                    : ""
+                }
+                ${
+                  billingDetails?.phone
+                    ? `
                 <tr>
                   <td style="padding: 12px; border: 1px solid #f0e7dc; background: #fffaf4;"><strong>Phone</strong></td>
                   <td style="padding: 12px; border: 1px solid #f0e7dc;">${escapeHtml(billingDetails.phone)}</td>
                 </tr>
-                ` : ''}
+                `
+                    : ""
+                }
                 <tr>
                   <td style="padding: 12px; border: 1px solid #f0e7dc; background: #fffaf4;"><strong>Receipt No</strong></td>
-                  <td style="padding: 12px; border: 1px solid #f0e7dc;">${receipt || '-'}</td>
+                  <td style="padding: 12px; border: 1px solid #f0e7dc;">${receipt || "-"}</td>
                 </tr>
                 <tr>
                   <td style="padding: 12px; border: 1px solid #f0e7dc; background: #fffaf4;"><strong>Plan</strong></td>
@@ -1409,7 +1676,7 @@ const sendPlanReceiptEmail = async ({
                 </tr>
                 <tr>
                   <td style="padding: 12px; border: 1px solid #f0e7dc; background: #fffaf4;"><strong>Payment ID</strong></td>
-                  <td style="padding: 12px; border: 1px solid #f0e7dc;">${paymentId || (Number(amount) > 0 ? '-' : 'Free activation')}</td>
+                  <td style="padding: 12px; border: 1px solid #f0e7dc;">${paymentId || (Number(amount) > 0 ? "-" : "Free activation")}</td>
                 </tr>
                 <tr>
                   <td style="padding: 12px; border: 1px solid #f0e7dc; background: #fffaf4;"><strong>Activated On</strong></td>
@@ -1421,7 +1688,7 @@ const sendPlanReceiptEmail = async ({
                 </tr>
                 <tr>
                   <td style="padding: 12px; border: 1px solid #f0e7dc; background: #fffaf4;"><strong>Mode</strong></td>
-                  <td style="padding: 12px; border: 1px solid #f0e7dc;">${paymentMode || 'Online'}</td>
+                  <td style="padding: 12px; border: 1px solid #f0e7dc;">${paymentMode || "Online"}</td>
                 </tr>
               </tbody>
             </table>
@@ -1442,5 +1709,50 @@ const sendPlanReceiptEmail = async ({
   }
 };
 
-export { sendJobAlertEmail, sendJobAlertSetupConfirmationEmail, sendResumeAlertEmail, sendPasswordResetEmail, sendLoginOtpEmail, sendWelcomeEmail, sendSuperadminAlertEmail, sendUserStatusUpdateEmail, sendPasswordResetSuccessEmail, sendAdminPasswordResetEmail, sendProfileDeletionEmail, sendCandidateAccountDeletedAlertEmail, sendCompanyProfileStatusEmail, sendCandidateProfileStatusEmail, sendJobApplicationNotificationEmail, sendEmployerApplicantsReleasedEmail, sendCandidateApplicationConfirmationEmail, sendApplicationStatusUpdateEmail, sendEmployerJobPostedEmail, sendDemandCandidateStatusEmail, sendPlanReceiptEmail };
-
+// export {
+//   sendJobAlertEmail,
+//   sendJobAlertSetupConfirmationEmail,
+//   sendResumeAlertEmail,
+//   sendPasswordResetEmail,
+//   sendLoginOtpEmail,
+//   sendWelcomeEmail,
+//   sendSuperadminAlertEmail,
+//   sendUserStatusUpdateEmail,
+//   sendPasswordResetSuccessEmail,
+//   sendAdminPasswordResetEmail,
+//   sendProfileDeletionEmail,
+//   sendCandidateAccountDeletedAlertEmail,
+//   sendCompanyProfileStatusEmail,
+//   sendCandidateProfileStatusEmail,
+//   sendJobApplicationNotificationEmail,
+//   sendEmployerApplicantsReleasedEmail,
+//   sendCandidateApplicationConfirmationEmail,
+//   sendApplicationStatusUpdateEmail,
+//   sendEmployerJobPostedEmail,
+//   sendDemandCandidateStatusEmail,
+//   sendPlanReceiptEmail,
+// };
+export {
+  sendJobAlertEmail,
+  sendJobAlertSetupConfirmationEmail,
+  sendResumeAlertEmail,
+  sendPasswordResetEmail,
+  sendEmployerAccessInvitationEmail,
+  sendLoginOtpEmail,
+  sendWelcomeEmail,
+  sendSuperadminAlertEmail,
+  sendUserStatusUpdateEmail,
+  sendPasswordResetSuccessEmail,
+  sendAdminPasswordResetEmail,
+  sendProfileDeletionEmail,
+  sendCandidateAccountDeletedAlertEmail,
+  sendCompanyProfileStatusEmail,
+  sendCandidateProfileStatusEmail,
+  sendJobApplicationNotificationEmail,
+  sendEmployerApplicantsReleasedEmail,
+  sendCandidateApplicationConfirmationEmail,
+  sendApplicationStatusUpdateEmail,
+  sendEmployerJobPostedEmail,
+  sendDemandCandidateStatusEmail,
+  sendPlanReceiptEmail,
+};

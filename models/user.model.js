@@ -48,9 +48,18 @@ const userSchema = new mongoose.Schema(
       maxlength: 60,
       trim: true,
     },
+    // mustChangePassword: {
+    //   type: Boolean,
+    //   default: false,
+    // },
     mustChangePassword: {
       type: Boolean,
       default: false,
+    },
+    invitationPending: {
+      type: Boolean,
+      default: false,
+      index: true,
     },
     role: {
       type: String,
