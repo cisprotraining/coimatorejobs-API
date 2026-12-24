@@ -273,18 +273,39 @@ const jobPostSchema = new mongoose.Schema(
       // enum: ['On-site', 'Hybrid', 'Remote'],
       default: "On-site",
     },
+    // status: {
+    //   type: String,
+    //   enum: ["Draft", "Published", "Closed"],
+    //   default: "Published",
+    // },
     status: {
       type: String,
-      enum: ["Draft", "Published", "Closed"],
+      enum: ["Draft", "Pending", "Published", "Rejected", "Closed"],
       default: "Published",
     },
+    // jobApprovalStatus: {
+    //   type: String,
+    //   enum: ["not_required", "pending", "accepted", "ignored"],
+    //   default: "not_required",
+    //   index: true,
+    // },
     jobApprovalStatus: {
       type: String,
-      enum: ["not_required", "pending", "accepted", "ignored"],
+      enum: [
+        "not_required",
+        "pending",
+        "accepted",
+        "ignored",
+        "admin_published",
+      ],
       default: "not_required",
       index: true,
     },
     jobApprovalRequestedAt: {
+      type: Date,
+      default: null,
+    },
+    jobApprovalExpiryNotifiedAt: {
       type: Date,
       default: null,
     },
@@ -296,6 +317,16 @@ const jobPostSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
       default: null,
+    },
+    jobApprovalTokenHash: {
+      type: String,
+      default: null,
+      select: false,
+    },
+    jobApprovalTokenExpiresAt: {
+      type: Date,
+      default: null,
+      select: false,
     },
     candidateSelectionSource: {
       type: String,

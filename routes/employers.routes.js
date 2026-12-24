@@ -336,6 +336,36 @@ employerRouter.patch(
   jobsController.respondToAdminPostedJob,
 );
 
+// Employer accepts or denies an admin-posted job through email.
+// employerRouter.post(
+//   "/jobs/:id/email-approval-response",
+//   jobsController.respondToAdminPostedJobByEmail,
+// );
+
+// // Direct job approval from employer email buttons.
+// employerRouter.get(
+//   "/jobs/:id/email-approval-response",
+//   jobsController.respondToAdminPostedJobByEmail,
+// );
+// GET only displays confirmation page.
+employerRouter.get(
+  "/jobs/:id/email-approval-response",
+  jobsController.respondToAdminPostedJobByEmail,
+);
+
+// POST performs the actual approval action.
+employerRouter.post(
+  "/jobs/:id/email-approval-response",
+  jobsController.respondToAdminPostedJobByEmail,
+);
+
+employerRouter.post(
+  "/jobs/:id/admin-publish-after-timeout",
+  authenticate,
+  authorize(["hr-admin", "superadmin"]),
+  jobsController.publishExpiredAdminPostedJob,
+);
+
 // Delete a job post
 employerRouter.delete(
   "/jobs/delete/:id",

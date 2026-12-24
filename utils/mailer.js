@@ -1425,6 +1425,16 @@ const formatEmailDate = (value) => {
 };
 
 // Send job post confirmation email to employer
+// const sendEmployerJobPostedEmail = async ({
+//   recipient,
+//   employerName,
+//   jobTitle,
+//   companyName,
+//   dashboardLink,
+//   jobDetailsLink,
+//   postedByAdmin = false,
+//   jobDetails = {},
+// }) => {
 const sendEmployerJobPostedEmail = async ({
   recipient,
   employerName,
@@ -1434,6 +1444,8 @@ const sendEmployerJobPostedEmail = async ({
   jobDetailsLink,
   postedByAdmin = false,
   jobDetails = {},
+  acceptUrl,
+  denyUrl,
 }) => {
   try {
     if (!recipient) throw new Error("Employer email is missing");
@@ -1478,38 +1490,235 @@ const sendEmployerJobPostedEmail = async ({
       )
       .join("");
 
+    // await sendMail({
+    //   from: `"Coimbatore Jobs Administration" <${defaultFromAddress}>`,
+    //   to: recipient,
+    //   subject: `${subjectPrefix} - ${jobTitle}`,
+    //   html: `
+    //     <div style="font-family: Arial, sans-serif; max-width: 640px; margin: 0 auto; color: #1e293b; background: #ffffff;">
+    //       <div style="background: #0f172a; color: #ffffff; padding: 24px 28px; border-radius: 14px 14px 0 0;">
+    //         <h2 style="margin: 0; font-size: 24px; line-height: 1.3;">${escapeHtml(titleText)}</h2>
+    //         <p style="margin: 8px 0 0; color: #cbd5e1;">Coimbatore Jobs</p>
+    //       </div>
+    //       <div style="border: 1px solid #e2e8f0; border-top: 0; padding: 26px; border-radius: 0 0 14px 14px;">
+    //         <p style="margin-top: 0;">Dear ${escapeHtml(employerName || "Employer")},</p>
+    //         <p>${escapeHtml(introText)}</p>
+    //         <table style="width: 100%; border-collapse: collapse; margin: 22px 0; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden;">
+    //           <tbody>
+    //             ${detailRows}
+    //           </tbody>
+    //         </table>
+    //         ${
+    //           postedByAdmin
+    //             ? `
+    //   <p style="margin-top: 20px; line-height: 1.6;">
+    //     Coimbatore Jobs Administration has posted this job
+    //     for your company.
+
+    //     Please review the job details and select your response.
+    //   </p>
+
+    //   <div style="
+    //     display: flex;
+    //     justify-content: center;
+    //     gap: 14px;
+    //     margin: 30px 0;
+    //     text-align: center;
+    //   ">
+
+    //     <a
+    //       href="${escapeHtml(acceptUrl || "")}"
+    //       style="
+    //         background: #16834b;
+    //         color: #ffffff;
+    //         padding: 14px 25px;
+    //         text-decoration: none;
+    //         border-radius: 6px;
+    //         display: inline-block;
+    //         font-weight: 700;
+    //       "
+    //     >
+    //       ✓ Accept Job
+    //     </a>
+
+    //     <a
+    //       href="${escapeHtml(denyUrl || "")}"
+    //       style="
+    //         background: #dc4444;
+    //         color: #ffffff;
+    //         padding: 14px 25px;
+    //         text-decoration: none;
+    //         border-radius: 6px;
+    //         display: inline-block;
+    //         font-weight: 700;
+    //       "
+    //     >
+    //       ✕ Deny Job
+    //     </a>
+
+    //   </div>
+
+    //   <p style="
+    //     color: #64748b;
+    //     font-size: 13px;
+    //     text-align: center;
+    //   ">
+    //     This approval link expires in 48 hours.
+    //   </p>
+    // `
+    //             : `
+    //   <p>
+    //     Please review the job details and let us know
+    //     if any changes are required.
+    //   </p>
+
+    //   <div style="text-align: center; margin: 30px 0;">
+    //     <a
+    //       href="${escapeHtml(actionLink)}"
+    //       style="
+    //         background: #2563eb;
+    //         color: white;
+    //         padding: 13px 24px;
+    //         text-decoration: none;
+    //         border-radius: 6px;
+    //         display: inline-block;
+    //         font-weight: 700;
+    //       "
+    //     >
+    //       View Job Details
+    //     </a>
+    //   </div>
+    // `
+    //         }
+    //         <p style="margin-bottom: 0;">Regards,<br><strong>Coimbatore Jobs Administration</strong></p>
+    //         <p style="color: #64748b; font-size: 12px; text-align: center; margin-top: 26px;">
+    //           &copy; ${new Date().getFullYear()} Coimbatore Jobs by Cispro. All rights reserved.
+    //         </p>
+    //       </div>
+    //     </div>
+    //   `,
+    // });
     await sendMail({
       from: `"Coimbatore Jobs Administration" <${defaultFromAddress}>`,
       to: recipient,
-      subject: `${subjectPrefix} - ${jobTitle}`,
+      subject: postedByAdmin
+        ? `Action Required: Job Approval - ${jobTitle}`
+        : `Job Posted Successfully - ${jobTitle}`,
       html: `
-        <div style="font-family: Arial, sans-serif; max-width: 640px; margin: 0 auto; color: #1e293b; background: #ffffff;">
-          <div style="background: #0f172a; color: #ffffff; padding: 24px 28px; border-radius: 14px 14px 0 0;">
-            <h2 style="margin: 0; font-size: 24px; line-height: 1.3;">${escapeHtml(titleText)}</h2>
-            <p style="margin: 8px 0 0; color: #cbd5e1;">Coimbatore Jobs</p>
-          </div>
-          <div style="border: 1px solid #e2e8f0; border-top: 0; padding: 26px; border-radius: 0 0 14px 14px;">
-            <p style="margin-top: 0;">Dear ${escapeHtml(employerName || "Employer")},</p>
-            <p>${escapeHtml(introText)}</p>
-            <table style="width: 100%; border-collapse: collapse; margin: 22px 0; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden;">
-              <tbody>
-                ${detailRows}
-              </tbody>
-            </table>
-            <p>${postedByAdmin ? "Click the button below to open Manage Jobs, review the details, and approve or ignore this job post." : "Please review the job details and let us know if any changes are required."}</p>
-            <div style="text-align: center; margin: 30px 0;">
-              <a href="${escapeHtml(actionLink)}"
-                 style="background: #2563eb; color: white; padding: 13px 24px; text-decoration: none; border-radius: 6px; display: inline-block; font-weight: 700;">
-                ${postedByAdmin ? "Open Manage Jobs" : "View Job Details"}
-              </a>
-            </div>
-            <p style="margin-bottom: 0;">Regards,<br><strong>Coimbatore Jobs Administration</strong></p>
-            <p style="color: #64748b; font-size: 12px; text-align: center; margin-top: 26px;">
-              &copy; ${new Date().getFullYear()} Coimbatore Jobs by Cispro. All rights reserved.
-            </p>
-          </div>
-        </div>
-      `,
+    <div style="font-family:Arial,sans-serif;max-width:640px;margin:0 auto;color:#1e293b;background:#ffffff;">
+
+      <div style="background:#0f172a;color:#ffffff;padding:24px 28px;border-radius:14px 14px 0 0;">
+        <h2 style="margin:0;font-size:24px;line-height:1.3;">
+          ${escapeHtml(titleText)}
+        </h2>
+        <p style="margin:8px 0 0;color:#cbd5e1;">Coimbatore Jobs</p>
+      </div>
+
+      <div style="border:1px solid #e2e8f0;border-top:0;padding:26px;border-radius:0 0 14px 14px;">
+
+        <p style="margin-top:0;">
+          Dear ${escapeHtml(employerName || "Employer")},
+        </p>
+
+        <p>${escapeHtml(introText)}</p>
+
+        ${
+          postedByAdmin
+            ? `
+      <div style="
+        background:#fff7ed;
+        border:1px solid #fed7aa;
+        border-left:4px solid #ea580c;
+        padding:15px;
+        border-radius:7px;
+        margin:18px 0;
+      ">
+        <p style="margin:0 0 8px;font-weight:700;color:#9a3412;">
+          Important: Please Check Your Email
+        </p>
+
+        <p style="margin:0;color:#7c2d12;line-height:1.6;">
+          You will receive a separate acknowledgement email regarding
+          this job approval request. Please check your inbox within
+          24 hours after receiving this job approval email.
+          If you cannot find the acknowledgement email in your inbox,
+          please check your Spam or Junk folder.
+        </p>
+      </div>
+    `
+            : ""
+        }
+
+        <table style="width:100%;border-collapse:collapse;margin:22px 0;background:#f8fafc;border:1px solid #e2e8f0;">
+          <tbody>
+            ${detailRows}
+          </tbody>
+        </table>
+
+        ${
+          postedByAdmin
+            ? `
+              <p>
+                Please review the job details and select whether your company accepts or declines this job post.
+              </p>
+
+              <table role="presentation" style="margin:26px auto;border-collapse:separate;">
+                <tr>
+                  <td style="padding-right:12px;">
+                    <a href="${escapeHtml(acceptUrl || "#")}"
+                       style="display:inline-block;background:#16834a;color:#ffffff;padding:14px 22px;text-decoration:none;border-radius:7px;font-weight:700;">
+                      &#10003; Accept Job
+                    </a>
+                  </td>
+
+                  <td style="padding-left:12px;">
+                    <a href="${escapeHtml(denyUrl || "#")}"
+                       style="display:inline-block;background:#dc3f3f;color:#ffffff;padding:14px 22px;text-decoration:none;border-radius:7px;font-weight:700;">
+                      &#10005; Deny Job
+                    </a>
+                  </td>
+                </tr>
+              </table>
+
+              <div style="background:#fff7ed;border:1px solid #fed7aa;padding:15px;border-radius:7px;margin-top:20px;">
+                <p style="margin:0 0 7px;font-weight:700;color:#9a3412;">
+                  Acknowledgement
+                </p>
+                <p style="margin:0;color:#7c2d12;line-height:1.6;">
+                  Please respond to this job approval request within 24 hours.
+                  If we do not receive your response within 24 hours,
+                  our HR Admin or Super Admin team will review the job
+                  and may manually publish it on behalf of your company.
+                </p>
+              </div>
+            `
+            : `
+              <p>
+                Please review the job details and let us know if any changes are required.
+              </p>
+
+              <div style="text-align:center;margin:30px 0;">
+                <a href="${escapeHtml(actionLink)}"
+                   style="background:#2563eb;color:white;padding:13px 24px;text-decoration:none;border-radius:6px;display:inline-block;font-weight:700;">
+                  View Job Details
+                </a>
+              </div>
+            `
+        }
+
+        <p style="margin-top:28px;margin-bottom:0;">
+          Regards,<br>
+          <strong>Coimbatore Jobs Administration</strong>
+        </p>
+
+        <p style="color:#64748b;font-size:12px;text-align:center;margin-top:26px;">
+          &copy; ${new Date().getFullYear()} Coimbatore Jobs by Cispro.
+          All rights reserved.
+        </p>
+
+      </div>
+    </div>
+  `,
     });
     console.log(`Employer job-post confirmation sent to ${recipient}`);
   } catch (error) {
@@ -1517,6 +1726,550 @@ const sendEmployerJobPostedEmail = async ({
       `Failed to send employer job-post confirmation to ${recipient}:`,
       error,
     );
+  }
+};
+
+export const sendEmployerJobApprovalAcknowledgementEmail = async ({
+  recipient,
+  employerName,
+  jobTitle,
+  companyName,
+  jobDetails = {},
+}) => {
+  try {
+    if (!recipient) {
+      throw new Error("Employer email is missing");
+    }
+
+    const detailRows = [
+      ["Job Title", jobTitle],
+      ["Company", companyName],
+      ["Location", jobDetails.location],
+      ["Open Positions", jobDetails.positions],
+    ]
+      .filter(([, value]) => formatEmailValue(value) !== "-")
+      .map(
+        ([label, value]) => `
+          <tr>
+            <td style="
+              padding:11px 12px;
+              border-bottom:1px solid #e2e8f0;
+              color:#64748b;
+              width:40%;
+            ">
+              ${escapeHtml(label)}
+            </td>
+
+            <td style="
+              padding:11px 12px;
+              border-bottom:1px solid #e2e8f0;
+              color:#0f172a;
+              font-weight:600;
+            ">
+              ${escapeHtml(formatEmailValue(value))}
+            </td>
+          </tr>
+        `,
+      )
+      .join("");
+
+    await sendMail({
+      from: `"Coimbatore Jobs Administration" <${defaultFromAddress}>`,
+
+      to: recipient,
+
+      subject: `Acknowledgement: Job Approval Required Within 24 Hours - ${jobTitle}`,
+
+      html: `
+        <div style="
+          font-family:Arial,sans-serif;
+          max-width:640px;
+          margin:0 auto;
+          color:#1e293b;
+          background:#ffffff;
+        ">
+
+          <div style="
+            background:#0f172a;
+            color:#ffffff;
+            padding:24px 28px;
+            border-radius:14px 14px 0 0;
+          ">
+            <h2 style="margin:0;font-size:23px;">
+              Job Approval Acknowledgement
+            </h2>
+
+            <p style="margin:8px 0 0;color:#cbd5e1;">
+              Coimbatore Jobs
+            </p>
+          </div>
+
+          <div style="
+            border:1px solid #e2e8f0;
+            border-top:0;
+            padding:26px;
+            border-radius:0 0 14px 14px;
+          ">
+
+            <p style="margin-top:0;">
+              Dear ${escapeHtml(employerName || "Employer")},
+            </p>
+
+            <p>
+              This is an acknowledgement email regarding the job approval
+              request sent to you by the Coimbatore Jobs Administration team.
+            </p>
+
+            <p>
+              Please review the job details and submit your response
+              by clicking the Accept Job or Deny Job button in the
+              job approval email.
+            </p>
+
+            <table style="
+              width:100%;
+              border-collapse:collapse;
+              margin:22px 0;
+              background:#f8fafc;
+            ">
+              <tbody>
+                ${detailRows}
+              </tbody>
+            </table>
+
+            <div style="
+              background:#fff7ed;
+              border:1px solid #fed7aa;
+              border-left:4px solid #ea580c;
+              padding:18px;
+              border-radius:7px;
+              margin:22px 0;
+            ">
+
+              <h3 style="
+                margin:0 0 10px;
+                color:#9a3412;
+                font-size:17px;
+              ">
+                Important: 24-Hour Response Deadline
+              </h3>
+
+              <p style="
+                margin:0;
+                color:#7c2d12;
+                line-height:1.7;
+              ">
+                You are requested to respond to this job approval request
+                within 24 hours of receiving the job approval email.
+
+                If we do not receive your response within 24 hours,
+                the HR Admin or Super Admin team will review the job
+                and may manually publish it on behalf of your company.
+              </p>
+
+            </div>
+
+            <p>
+              If you have already submitted your response, please
+              disregard this acknowledgement email.
+            </p>
+
+            <p style="margin-top:28px;">
+              Regards,<br>
+              <strong>Coimbatore Jobs Administration</strong>
+            </p>
+
+            <p style="
+              color:#64748b;
+              font-size:12px;
+              text-align:center;
+              margin-top:26px;
+            ">
+              &copy; ${new Date().getFullYear()}
+              Coimbatore Jobs by Cispro. All rights reserved.
+            </p>
+
+          </div>
+        </div>
+      `,
+    });
+
+    console.log(`[JOB_APPROVAL_ACKNOWLEDGEMENT] Email sent to ${recipient}`);
+
+    return true;
+  } catch (error) {
+    console.error(
+      `[JOB_APPROVAL_ACKNOWLEDGEMENT] Failed for ${recipient}:`,
+      error,
+    );
+
+    return false;
+  }
+};
+
+export const sendEmployerJobApprovalResultEmail = async ({
+  recipients = [],
+  employerName,
+  companyName,
+  jobTitle,
+  status,
+}) => {
+  const emailContent = {
+    accepted: {
+      subject: "Your Job Has Been Approved and Published",
+      heading: "Job Approved Successfully",
+      message:
+        "You have accepted the job posted for your company. The job is now published and available to candidates.",
+      color: "#16834a",
+    },
+
+    denied: {
+      subject: "Job Approval Response Recorded",
+      heading: "Job Rejected",
+      message:
+        "Your decision to reject this job posting has been recorded. The job will remain unpublished and cannot be edited or deleted.",
+      color: "#dc3f3f",
+    },
+
+    admin_published: {
+      subject: "Your Job Has Been Published",
+      heading: "Job Published by Coimbatore Jobs Administration",
+      message:
+        "As no response was received within 24 hours, the HR Admin or Super Admin team has manually published this job on behalf of your company.",
+      color: "#16834a",
+    },
+  };
+
+  const content = emailContent[status];
+
+  if (!content) {
+    throw new Error("Invalid employer job approval result status");
+  }
+
+  const validRecipients = [
+    ...new Set(
+      recipients
+        .map((email) =>
+          String(email || "")
+            .trim()
+            .toLowerCase(),
+        )
+        .filter((email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)),
+    ),
+  ];
+
+  if (!validRecipients.length) {
+    throw new Error("Employer email recipients not found");
+  }
+
+  const safe = (value) => escapeHtml(String(value || "N/A"));
+
+  await sendMail({
+    from: `"Coimbatore Jobs Administration" <${defaultFromAddress}>`,
+
+    to: validRecipients,
+
+    subject: `${content.subject} - ${jobTitle}`,
+
+    html: `
+      <div style="
+        font-family:Arial,sans-serif;
+        max-width:640px;
+        margin:0 auto;
+        color:#1e293b;
+      ">
+
+        <div style="
+          background:#0f172a;
+          color:#ffffff;
+          padding:24px;
+        ">
+          <h2 style="margin:0;">${safe(content.heading)}</h2>
+          <p>Coimbatore Jobs</p>
+        </div>
+
+        <div style="border:1px solid #e2e8f0;padding:28px;">
+
+          <p>Dear ${safe(employerName)},</p>
+
+          <h3 style="color:${content.color};">
+            ${safe(content.heading)}
+          </h3>
+
+          <p>${safe(content.message)}</p>
+
+          <table style="width:100%;border-collapse:collapse;">
+            <tr>
+              <td style="padding:10px;">Company</td>
+              <td style="padding:10px;font-weight:600;">
+                ${safe(companyName)}
+              </td>
+            </tr>
+
+            <tr>
+              <td style="padding:10px;">Job Title</td>
+              <td style="padding:10px;font-weight:600;">
+                ${safe(jobTitle)}
+              </td>
+            </tr>
+
+            <tr>
+              <td style="padding:10px;">Status</td>
+              <td style="
+                padding:10px;
+                color:${content.color};
+                font-weight:700;
+              ">
+                ${safe(status)}
+              </td>
+            </tr>
+          </table>
+
+          <p style="margin-top:25px;">
+            Regards,<br>
+            <strong>Coimbatore Jobs Administration</strong>
+          </p>
+
+        </div>
+      </div>
+    `,
+  });
+
+  return true;
+};
+
+export const sendJobApprovalAdminNotificationEmail = async ({
+  recipients = [],
+  companyName,
+  jobTitle,
+  status,
+  respondedAt,
+}) => {
+  const statusContent = {
+    // accepted: {
+    //   heading: "Employer Accepted the Job",
+    //   message: "The employer has accepted the job approval request.",
+    //   color: "#16834a",
+    // },
+    accepted: {
+      heading: "Employer Accepted – Job Published",
+      message:
+        "The employer has accepted the job approval request. The job has now been published successfully and is available to candidates.",
+      color: "#16834a",
+    },
+    // denied: {
+    //   heading: "Employer Denied the Job",
+    //   message:
+    //     "The employer has denied the job approval request. The job will remain in Draft status.",
+    //   color: "#dc3f3f",
+    // },
+    denied: {
+      heading: "Employer Denied the Job",
+      message:
+        "The employer has denied this job posting. The job has been marked as Rejected and will not be published. Editing and deleting are disabled.",
+      color: "#dc3f3f",
+    },
+    expired: {
+      heading: "24-Hour Approval Period Completed",
+      message:
+        "The employer has not responded within 24 hours. Please review the job in Manage Jobs and publish it if appropriate.",
+      color: "#b45309",
+    },
+    admin_published: {
+      heading: "Job Manually Published by Admin",
+      message:
+        "The job has been manually published by HR Admin or Super Admin after the employer did not respond within 24 hours.",
+      color: "#16834a",
+    },
+  };
+
+  const content = statusContent[status];
+
+  if (!content) {
+    throw new Error("Invalid job approval notification status");
+  }
+
+  const validRecipients = [
+    ...new Set(
+      recipients
+        .map((email) =>
+          String(email || "")
+            .trim()
+            .toLowerCase(),
+        )
+        .filter((email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)),
+    ),
+  ];
+
+  if (!validRecipients.length) {
+    throw new Error("Admin notification recipients not found");
+  }
+
+  const safe = (value) => escapeHtml(String(value || "N/A"));
+
+  await sendMail({
+    from: `"Coimbatore Jobs Administration" <${defaultFromAddress}>`,
+
+    to: validRecipients,
+
+    subject: `${content.heading} - ${jobTitle}`,
+
+    html: `
+      <div style="max-width:640px;margin:0 auto;font-family:Arial,sans-serif;color:#1e293b;">
+
+        <div style="background:#0f172a;color:white;padding:24px;">
+          <h2 style="margin:0;">Job Approval Notification</h2>
+          <p style="margin:8px 0 0;color:#cbd5e1;">Coimbatore Jobs</p>
+        </div>
+
+        <div style="border:1px solid #e2e8f0;padding:26px;">
+
+          <h2 style="color:${content.color};">
+            ${safe(content.heading)}
+          </h2>
+
+          <p>${safe(content.message)}</p>
+
+          <table style="width:100%;border-collapse:collapse;background:#f8fafc;">
+            <tr>
+              <td style="padding:12px;border-bottom:1px solid #e2e8f0;">
+                Company Name
+              </td>
+              <td style="padding:12px;border-bottom:1px solid #e2e8f0;font-weight:600;">
+                ${safe(companyName)}
+              </td>
+            </tr>
+
+            <tr>
+              <td style="padding:12px;border-bottom:1px solid #e2e8f0;">
+                Job Role
+              </td>
+              <td style="padding:12px;border-bottom:1px solid #e2e8f0;font-weight:600;">
+                ${safe(jobTitle)}
+              </td>
+            </tr>
+
+            <tr>
+              <td style="padding:12px;border-bottom:1px solid #e2e8f0;">
+                Status
+              </td>
+              <td style="padding:12px;border-bottom:1px solid #e2e8f0;font-weight:700;color:${content.color};">
+                ${safe(content.heading)}
+              </td>
+            </tr>
+
+            <tr>
+              <td style="padding:12px;">Date & Time</td>
+              <td style="padding:12px;">
+                ${safe(
+                  respondedAt
+                    ? new Date(respondedAt).toLocaleString("en-IN", {
+                        timeZone: "Asia/Kolkata",
+                      })
+                    : new Date().toLocaleString("en-IN", {
+                        timeZone: "Asia/Kolkata",
+                      }),
+                )}
+              </td>
+            </tr>
+          </table>
+
+          <p style="margin-top:25px;">
+            Please log in to your respective admin dashboard to review this job.
+          </p>
+
+          <p style="margin-top:25px;">
+            Regards,<br>
+            <strong>Coimbatore Jobs Administration</strong>
+          </p>
+
+        </div>
+      </div>
+    `,
+  });
+
+  return true;
+};
+
+const sendJobApprovalExpiredEmail = async ({
+  recipient,
+  employerName,
+  companyName,
+  jobTitle,
+}) => {
+  try {
+    if (!recipient) {
+      throw new Error("Employer email is missing");
+    }
+
+    await sendMail({
+      from: `"Coimbatore Jobs Administration" <${defaultFromAddress}>`,
+      to: recipient,
+      subject: `Job Approval Deadline Expired - ${jobTitle}`,
+
+      html: `
+        <div style="font-family:Arial,sans-serif;max-width:640px;margin:0 auto;color:#1e293b;">
+
+          <div style="background:#0f172a;color:#ffffff;padding:24px;border-radius:12px 12px 0 0;">
+            <h2 style="margin:0;">Job Approval Deadline Expired</h2>
+            <p style="margin:8px 0 0;color:#cbd5e1;">Coimbatore Jobs</p>
+          </div>
+
+          <div style="border:1px solid #e2e8f0;padding:28px;border-radius:0 0 12px 12px;">
+
+            <p>Dear ${escapeHtml(employerName || "Employer")},</p>
+
+            <p>
+              The 24-hour response period for the following job approval request has expired.
+            </p>
+
+            <p>
+              <strong>Job Title:</strong> ${escapeHtml(jobTitle)}<br>
+              <strong>Company:</strong> ${escapeHtml(companyName)}
+            </p>
+
+            <p>
+              The 24-hour response period has ended.
+              We have not received your approval or denial.
+            </p>
+
+            <p>
+              Your job has not been published yet.
+              It is now awaiting manual review by our HR Admin
+              or Super Admin team.
+              Our administration team will decide whether to
+              publish this job on behalf of your company.
+            </p>
+
+            <p>
+              Our HR Admin or Super Admin team will review
+              the job and decide whether to publish it.
+            </p>
+
+            <p style="margin-top:28px;">
+              Regards,<br>
+              <strong>Coimbatore Jobs Administration</strong>
+            </p>
+
+            <p style="color:#64748b;font-size:12px;text-align:center;margin-top:25px;">
+              &copy; ${new Date().getFullYear()} Coimbatore Jobs by Cispro.
+              All rights reserved.
+            </p>
+
+          </div>
+        </div>
+      `,
+    });
+
+    console.log(
+      `[JOB_APPROVAL_EXPIRED_EMAIL] Sent to ${recipient} for ${jobTitle}`,
+    );
+  } catch (error) {
+    console.error(
+      `[JOB_APPROVAL_EXPIRED_EMAIL] Failed for ${recipient}:`,
+      error.message,
+    );
+    throw error;
   }
 };
 
@@ -1755,4 +2508,5 @@ export {
   sendEmployerJobPostedEmail,
   sendDemandCandidateStatusEmail,
   sendPlanReceiptEmail,
+  sendJobApprovalExpiredEmail,
 };

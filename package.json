@@ -23,6 +23,8 @@
     "start:prod": "npm run bootstrap:prod && node app.js",
     "postinstall": "npx puppeteer browsers install chrome --path ./.cache/puppeteer",
     "indexing:sweep-expired": "node scripts/indexingExpirySweep.js",
+    "jobs:approval-expiry": "node scripts/jobApprovalExpirySweep.js",
+    "migrate:job-approval-status": "node scripts/migrateJobApprovalStatuses.js",
     "test": "node --test \"tests/**/*.test.js\""
   },
   "keywords": [],

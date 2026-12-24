@@ -15,6 +15,9 @@ import EmployerResumeDownloadLog from "../models/employerResumeDownloadLog.model
 import {
   sendSuperadminAlertEmail,
   sendEmployerJobPostedEmail,
+  sendEmployerJobApprovalAcknowledgementEmail,
+  sendJobApprovalAdminNotificationEmail,
+  sendEmployerJobApprovalResultEmail,
 } from "../utils/mailer.js";
 import { SUPERADMIN_EMAIL } from "../config/env.js";
 import {
@@ -438,6 +441,23 @@ const normalizeJobDescriptionSentences = (value = "") => {
 const addRealEmail = (recipients, value) => {
   const email = normalizeEmail(value);
   if (isRealEmail(email)) recipients.add(email);
+};
+
+const getEmployerApprovalRecipients = (jobPost) => {
+  const recipients = new Set();
+
+  const employer = jobPost?.employer;
+
+  if (employer?.isSystemGeneratedEmail) {
+    addRealEmail(recipients, employer?.contactEmail);
+  } else {
+    addRealEmail(recipients, employer?.email);
+    addRealEmail(recipients, employer?.contactEmail);
+  }
+
+  addRealEmail(recipients, jobPost?.companyProfile?.email);
+
+  return [...recipients];
 };
 
 // buildPublicJobLink operation.
@@ -1053,12 +1073,36 @@ const normalizeRequestedJobStatus = (value) => {
  * A Closed job also records who closed it, mirroring updateJobPost.
  */
 // buildNewJobLifecycleFields operation.
+// const buildNewJobLifecycleFields = ({ requestedStatus, userRole, actorId }) => {
+//   const isPostedByAdmin = ["hr-admin", "superadmin"].includes(userRole);
+//   const status = isPostedByAdmin ? "Draft" : requestedStatus;
+
+//   return {
+//     status,
+//     ...(status === "Closed"
+//       ? {
+//           closedAt: new Date(),
+//           closedBy: actorId,
+//           closedByRole: ["employer", "hr-admin", "superadmin"].includes(
+//             userRole,
+//           )
+//             ? userRole
+//             : "system",
+//         }
+//       : {}),
+//     jobApprovalStatus: isPostedByAdmin ? "pending" : "not_required",
+//     jobApprovalRequestedAt: isPostedByAdmin ? new Date() : null,
+//   };
+// };
 const buildNewJobLifecycleFields = ({ requestedStatus, userRole, actorId }) => {
   const isPostedByAdmin = ["hr-admin", "superadmin"].includes(userRole);
-  const status = isPostedByAdmin ? "Draft" : requestedStatus;
+
+  // Admin-created jobs must wait for employer approval.
+  const status = isPostedByAdmin ? "Pending" : requestedStatus;
 
   return {
     status,
+
     ...(status === "Closed"
       ? {
           closedAt: new Date(),
@@ -1070,8 +1114,16 @@ const buildNewJobLifecycleFields = ({ requestedStatus, userRole, actorId }) => {
             : "system",
         }
       : {}),
+
     jobApprovalStatus: isPostedByAdmin ? "pending" : "not_required",
+
     jobApprovalRequestedAt: isPostedByAdmin ? new Date() : null,
+
+    jobApprovalExpiryNotifiedAt: null,
+
+    jobApprovalRespondedAt: null,
+
+    jobApprovalRespondedBy: null,
   };
 };
 
@@ -1257,6 +1309,26 @@ const getAdminAlertUsers = async () => {
     emails: Array.from(recipientEmails),
     users: adminUsers,
   };
+};
+
+const notifyJobApprovalAdmins = async ({
+  jobPost,
+  status,
+  respondedAt = new Date(),
+}) => {
+  const adminRecipients = await getAdminAlertUsers();
+
+  const recipients = [
+    ...new Set([...adminRecipients.emails, "hr@coimbatorejobs.in"]),
+  ];
+
+  await sendJobApprovalAdminNotificationEmail({
+    recipients,
+    companyName: jobPost.companyProfile?.companyName || "N/A",
+    jobTitle: jobPost.title,
+    status,
+    respondedAt,
+  });
 };
 
 // jobsController downloadBulkJobTemplate operation handler.
@@ -1703,6 +1775,12 @@ jobsController.createJobPost = async (req, res, next) => {
 
     const isPostedByAdmin = ["hr-admin", "superadmin"].includes(userRole);
 
+    let approvalToken = null;
+
+    if (isPostedByAdmin) {
+      approvalToken = crypto.randomBytes(32).toString("hex");
+    }
+
     // Create new job post
     const newJobPost = new JobPost({
       jobId: await generateUniqueJobId(),
@@ -1745,6 +1823,21 @@ jobsController.createJobPost = async (req, res, next) => {
         userRole,
         actorId: req.user.id,
       }),
+      ...(isPostedByAdmin
+        ? {
+            jobApprovalTokenHash: crypto
+              .createHash("sha256")
+              .update(approvalToken)
+              .digest("hex"),
+
+            // jobApprovalTokenExpiresAt: new Date(
+            //   Date.now() + 48 * 60 * 60 * 1000,
+            // ),
+            jobApprovalTokenExpiresAt: new Date(
+              Date.now() + 24 * 60 * 60 * 1000,
+            ),
+          }
+        : {}),
     });
 
     await newJobPost.save();
@@ -1909,32 +2002,237 @@ jobsController.createJobPost = async (req, res, next) => {
       addRealEmail(employerEmailRecipients, companyProfileDoc.email);
 
       const employerRecipients = Array.from(employerEmailRecipients);
+
+      // const backendBaseUrl = String(process.env.BACKEND_URL || "")
+      //   .trim()
+      //   .replace(/\/+$/, "");
+
+      // if (!backendBaseUrl) {
+      //   throw new Error("BACKEND_URL is not configured");
+      // }
+
+      // const buildEmailApprovalUrl = (action) => {
+      //   const params = new URLSearchParams({
+      //     token: approvalToken,
+      //     action,
+      //   });
+
+      //   return (
+      //     `${backendBaseUrl}/api/v1/employer-dashboard/jobs/` +
+      //     `${newJobPost._id}/email-approval-response?${params.toString()}`
+      //   );
+      // };
+
+      // const acceptUrl = buildEmailApprovalUrl("accept");
+      // const denyUrl = buildEmailApprovalUrl("deny");
+
       if (employerRecipients.length) {
         console.log(
           `[JOB_POST_ADMIN_EMPLOYER_NOTICE] Triggered for job="${newJobPost.title}" (${newJobPost._id}) -> ${employerRecipients.join(", ")}`,
         );
 
+        const approvalToken = crypto.randomBytes(32).toString("hex");
+
+        const approvalTokenHash = crypto
+          .createHash("sha256")
+          .update(approvalToken)
+          .digest("hex");
+
+        // const approvalTokenExpiresAt = new Date(
+        //   Date.now() + 48 * 60 * 60 * 1000,
+        // );
+        // const approvalTokenExpiresAt = new Date(
+        //   Date.now() + 24 * 60 * 60 * 1000,
+        // );
+        const approvalRequestedAt = new Date(newJobPost.jobApprovalRequestedAt);
+
+        const approvalTokenExpiresAt = new Date(
+          approvalRequestedAt.getTime() + 24 * 60 * 60 * 1000,
+        );
+
+        // Store only the hashed token.
+        const approvalTokenJob = await JobPost.findOneAndUpdate(
+          {
+            _id: newJobPost._id,
+            jobApprovalStatus: "pending",
+          },
+          {
+            $set: {
+              jobApprovalTokenHash: approvalTokenHash,
+              jobApprovalTokenExpiresAt: approvalTokenExpiresAt,
+            },
+          },
+          {
+            new: true,
+          },
+        );
+
+        if (!approvalTokenJob) {
+          throw new BadRequestError(
+            "Unable to generate employer job approval link",
+          );
+        }
+
+        // const frontendBaseUrl = String(
+        //   process.env.FRONTEND_URL || "https://coimbatorejobs.in",
+        // ).replace(/\/+$/, "");
+
+        // const buildEmailApprovalUrl = (action) => {
+        //   const params = new URLSearchParams({
+        //     jobId: String(newJobPost._id),
+        //     token: approvalToken,
+        //     action,
+        //   });
+
+        //   return `${frontendBaseUrl}/job-approval?${params.toString()}`;
+        // };
+
+        // const acceptUrl = buildEmailApprovalUrl("accept");
+        // const denyUrl = buildEmailApprovalUrl("deny");
+        const backendBaseUrl = String(process.env.BACKEND_URL || "")
+          .trim()
+          .replace(/\/+$/, "");
+
+        if (!backendBaseUrl) {
+          throw new Error("BACKEND_URL is not configured");
+        }
+
+        const buildEmailApprovalUrl = (action) => {
+          const params = new URLSearchParams({
+            token: approvalToken,
+            action,
+          });
+
+          return `${backendBaseUrl}/api/v1/employer-dashboard/jobs/${newJobPost._id}/email-approval-response?${params.toString()}`;
+        };
+
+        const acceptUrl = buildEmailApprovalUrl("accept");
+        const denyUrl = buildEmailApprovalUrl("deny");
+
+        // const employerEmailResults = await Promise.allSettled(
+        //   employerRecipients.map((recipient) =>
+        //     // sendEmployerJobPostedEmail({
+        //     //   recipient,
+        //     //   employerName:
+        //     //     selectedEmployer?.name ||
+        //     //     companyProfileDoc.companyName ||
+        //     //     "Employer",
+        //     //   jobTitle: newJobPost.title,
+        //     //   companyName: companyProfileDoc.companyName,
+        //     //   dashboardLink: `${process.env.FRONTEND_URL}/employers-dashboard/manage-jobs`,
+        //     //   jobDetailsLink: buildPublicJobLink(
+        //     //     populatedJobForEmail || newJobPost,
+        //     //   ),
+        //     //   postedByAdmin: true,
+        //     //   acceptUrl,
+        //     //   denyUrl,
+        //     //   jobDetails: buildEmailJobDetails(
+        //     //     populatedJobForEmail || newJobPost,
+        //     //   ),
+        //     // }),
+        //     sendEmployerJobPostedEmail({
+        //       recipient,
+        //       employerName:
+        //         selectedEmployer?.name ||
+        //         companyProfileDoc.companyName ||
+        //         "Employer",
+
+        //       jobTitle: newJobPost.title,
+        //       companyName: companyProfileDoc.companyName,
+
+        //       dashboardLink: `${process.env.FRONTEND_URL}/employers-dashboard/manage-jobs`,
+
+        //       jobDetailsLink: buildPublicJobLink(
+        //         populatedJobForEmail || newJobPost,
+        //       ),
+
+        //       postedByAdmin: true,
+
+        //       acceptUrl,
+        //       denyUrl,
+
+        //       jobDetails: buildEmailJobDetails(
+        //         populatedJobForEmail || newJobPost,
+        //       ),
+        //     }),
+        //   ),
+        // );
         const employerEmailResults = await Promise.allSettled(
-          employerRecipients.map((recipient) =>
-            sendEmployerJobPostedEmail({
+          employerRecipients.map(async (recipient) => {
+            // First: Send the job approval email.
+            await sendEmployerJobPostedEmail({
               recipient,
+
               employerName:
                 selectedEmployer?.name ||
                 companyProfileDoc.companyName ||
                 "Employer",
+
               jobTitle: newJobPost.title,
+
               companyName: companyProfileDoc.companyName,
+
               dashboardLink: `${process.env.FRONTEND_URL}/employers-dashboard/manage-jobs`,
+
               jobDetailsLink: buildPublicJobLink(
                 populatedJobForEmail || newJobPost,
               ),
+
               postedByAdmin: true,
+
+              acceptUrl,
+              denyUrl,
+
               jobDetails: buildEmailJobDetails(
                 populatedJobForEmail || newJobPost,
               ),
-            }),
-          ),
+            });
+
+            // Second: Send a separate acknowledgement email.
+            const acknowledgementSent =
+              await sendEmployerJobApprovalAcknowledgementEmail({
+                recipient,
+
+                employerName:
+                  selectedEmployer?.name ||
+                  companyProfileDoc.companyName ||
+                  "Employer",
+
+                jobTitle: newJobPost.title,
+
+                companyName: companyProfileDoc.companyName,
+
+                jobDetails: buildEmailJobDetails(
+                  populatedJobForEmail || newJobPost,
+                ),
+              });
+
+            if (!acknowledgementSent) {
+              throw new Error(`Acknowledgement email failed for ${recipient}`);
+            }
+
+            return {
+              recipient,
+              approvalEmailSent: true,
+              acknowledgementEmailSent: true,
+            };
+          }),
         );
+
+        employerEmailResults.forEach((result, index) => {
+          const recipient = employerRecipients[index];
+
+          if (result.status === "fulfilled") {
+            console.log(
+              `[JOB_POST_ADMIN_EMPLOYER_NOTICE] Both emails sent successfully -> ${recipient}`,
+            );
+          } else {
+            console.error(
+              `[JOB_POST_ADMIN_EMPLOYER_NOTICE] Email sending failed -> ${recipient}:`,
+              result.reason?.message || result.reason || "Unknown error",
+            );
+          }
+        });
 
         employerEmailResults.forEach((result, index) => {
           const recipient = employerRecipients[index];
@@ -2548,6 +2846,16 @@ jobsController.updateJobPost = async (req, res, next) => {
       throw new NotFoundError("Job post not found");
     }
 
+    // Rejected jobs cannot be edited.
+    if (
+      jobPost.status === "Rejected" ||
+      jobPost.jobApprovalStatus === "ignored"
+    ) {
+      throw new BadRequestError(
+        "This job was rejected by the employer. Editing is not allowed.",
+      );
+    }
+
     // Check permissions
     const isOwner = jobPost.employer.toString() === userId.toString();
     const isPoster = jobPost.postedBy.toString() === userId.toString();
@@ -2880,9 +3188,25 @@ jobsController.respondToAdminPostedJob = async (req, res, next) => {
     // admin had already made live.
     const wasPubliclyIndexable = isPubliclyIndexable(jobPost);
 
+    // const updateData = {
+    //   jobApprovalStatus: action === "accept" ? "accepted" : "ignored",
+    //   jobApprovalRespondedAt: new Date(),
+    //   jobApprovalRespondedBy: userId,
+    // };
+
+    // if (action === "accept") {
+    //   updateData.status = "Published";
+    //   updateData.closedAt = null;
+    //   updateData.closedBy = null;
+    //   updateData.closedByRole = null;
+    // } else {
+    //   updateData.status = "Draft";
+    // }
+    const now = new Date();
+
     const updateData = {
       jobApprovalStatus: action === "accept" ? "accepted" : "ignored",
-      jobApprovalRespondedAt: new Date(),
+      jobApprovalRespondedAt: now,
       jobApprovalRespondedBy: userId,
     };
 
@@ -2892,7 +3216,7 @@ jobsController.respondToAdminPostedJob = async (req, res, next) => {
       updateData.closedBy = null;
       updateData.closedByRole = null;
     } else {
-      updateData.status = "Draft";
+      updateData.status = "Rejected";
     }
 
     const updatedJobPost = await JobPost.findByIdAndUpdate(
@@ -2900,6 +3224,7 @@ jobsController.respondToAdminPostedJob = async (req, res, next) => {
       { $set: updateData },
       { new: true, runValidators: true },
     )
+      .populate("employer", "name email contactEmail isSystemGeneratedEmail")
       .populate("companyProfile", "companyName logo email publicPhone phone")
       .populate("functionalAreas", "name slug")
       .populate("industry", "name slug")
@@ -2921,6 +3246,39 @@ jobsController.respondToAdminPostedJob = async (req, res, next) => {
       }
     }
 
+    try {
+      const adminRecipients = await getAdminAlertUsers();
+
+      await sendJobApprovalAdminNotificationEmail({
+        recipients: [
+          ...new Set([...adminRecipients.emails, "hr@coimbatorejobs.in"]),
+        ],
+        companyName: updatedJobPost.companyProfile?.companyName || "N/A",
+        jobTitle: updatedJobPost.title,
+        status: action === "accept" ? "accepted" : "denied",
+        respondedAt: updatedJobPost.jobApprovalRespondedAt,
+      });
+    } catch (emailError) {
+      console.error("[JOB_APPROVAL_ADMIN_NOTIFICATION] Failed:", emailError);
+    }
+
+    // Send approval result confirmation email to employer.
+    try {
+      await sendEmployerJobApprovalResultEmail({
+        recipients: getEmployerApprovalRecipients(updatedJobPost),
+
+        employerName: updatedJobPost.employer?.name || "Employer",
+
+        companyName: updatedJobPost.companyProfile?.companyName || "N/A",
+
+        jobTitle: updatedJobPost.title,
+
+        status: action === "accept" ? "accepted" : "denied",
+      });
+    } catch (emailError) {
+      console.error("[EMPLOYER_JOB_APPROVAL_RESULT_EMAIL] Failed:", emailError);
+    }
+
     return res.status(200).json({
       success: true,
       message:
@@ -2929,6 +3287,483 @@ jobsController.respondToAdminPostedJob = async (req, res, next) => {
           : "Job post ignored successfully",
       jobPost: updatedJobPost,
     });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// Employer accepts or denies an admin-posted job through email.
+// jobsController.respondToAdminPostedJobByEmail = async (req, res, next) => {
+//   try {
+//     const { id: jobPostId } = req.params;
+//     // const { token, action } = req.body;
+//     const { token, action } = req.method === "GET" ? req.query : req.body;
+
+//     if (!mongoose.Types.ObjectId.isValid(jobPostId)) {
+//       throw new BadRequestError("Invalid job post ID");
+//     }
+
+//     if (!token || typeof token !== "string") {
+//       throw new BadRequestError("Invalid approval token");
+//     }
+
+//     if (!["accept", "deny"].includes(action)) {
+//       throw new BadRequestError("Invalid approval action");
+//     }
+
+//     const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+
+//     const jobPost = await JobPost.findById(jobPostId);
+
+//     if (!jobPost) {
+//       throw new NotFoundError("Job post not found");
+//     }
+
+//     if (jobPost.jobApprovalStatus !== "pending") {
+//       throw new BadRequestError(
+//         "This job approval request has already been handled",
+//       );
+//     }
+
+//     const wasPubliclyIndexable = isPubliclyIndexable(jobPost);
+
+//     const updateData = {
+//       jobApprovalStatus: action === "accept" ? "accepted" : "ignored",
+
+//       jobApprovalRespondedAt: new Date(),
+
+//       // Email approval is associated with the selected employer.
+//       jobApprovalRespondedBy: jobPost.employer,
+//     };
+
+//     if (action === "accept") {
+//       updateData.status = "Published";
+//       updateData.closedAt = null;
+//       updateData.closedBy = null;
+//       updateData.closedByRole = null;
+//     } else {
+//       updateData.status = "Draft";
+//     }
+
+//     // Atomic update: only one response can consume this token.
+//     const updatedJobPost = await JobPost.findOneAndUpdate(
+//       {
+//         _id: jobPostId,
+//         jobApprovalStatus: "pending",
+//         jobApprovalTokenHash: tokenHash,
+//         jobApprovalTokenExpiresAt: {
+//           $gt: new Date(),
+//         },
+//       },
+//       {
+//         $set: updateData,
+//         $unset: {
+//           jobApprovalTokenHash: 1,
+//           jobApprovalTokenExpiresAt: 1,
+//         },
+//       },
+//       {
+//         new: true,
+//         runValidators: true,
+//       },
+//     )
+//       .populate("companyProfile", "companyName logo email publicPhone phone")
+//       .populate("functionalAreas", "name slug")
+//       .populate("industry", "name slug")
+//       .populate("role", "name slug defaultCollarCategory")
+//       .populate("skills", "name");
+
+//     if (!updatedJobPost) {
+//       throw new BadRequestError(
+//         "This approval link is invalid, expired, or already used",
+//       );
+//     }
+
+//     await ensureJobId(updatedJobPost);
+
+//     if (action === "accept") {
+//       notifyJobPublished(updatedJobPost, "approval");
+//     } else {
+//       notifyJobWithdrawal(jobPost, "approval", {
+//         wasPubliclyIndexable,
+//       });
+//     }
+
+//     // return res.status(200).json({
+//     //   success: true,
+
+//     //   message:
+//     //     action === "accept"
+//     //       ? "Job approved and published successfully"
+//     //       : "Job denied successfully",
+
+//     //   jobPost: updatedJobPost,
+//     // });
+//     const successMessage =
+//       action === "accept"
+//         ? "Job approved and published successfully."
+//         : "Job denied successfully. This job will not be published.";
+
+//     return res.status(200).send(`
+//   <!DOCTYPE html>
+//   <html>
+//     <head>
+//       <title>Job Approval - Coimbatore Jobs</title>
+//       <meta name="viewport" content="width=device-width, initial-scale=1.0">
+//       <style>
+//         body {
+//           font-family: Arial, sans-serif;
+//           background: #f5f6fa;
+//           display: flex;
+//           align-items: center;
+//           justify-content: center;
+//           min-height: 100vh;
+//           margin: 0;
+//           padding: 20px;
+//           box-sizing: border-box;
+//         }
+
+//         .container {
+//           background: #ffffff;
+//           max-width: 480px;
+//           width: 100%;
+//           padding: 35px 25px;
+//           border-radius: 12px;
+//           text-align: center;
+//           box-shadow: 0 4px 20px rgba(0,0,0,0.08);
+//           box-sizing: border-box;
+//         }
+
+//         h2 {
+//           color: ${action === "accept" ? "#16834b" : "#dc4444"};
+//         }
+
+//         p {
+//           color: #555;
+//           line-height: 1.6;
+//         }
+//       </style>
+//     </head>
+
+//     <body>
+//       <div class="container">
+//         <h2>
+//           ${action === "accept" ? "Job Accepted Successfully!" : "Job Denied Successfully!"}
+//         </h2>
+
+//         <p>${successMessage}</p>
+
+//         <p>
+//           Thank you for responding to the Coimbatore Jobs
+//           employer approval request.
+//         </p>
+//       </div>
+//     </body>
+//   </html>
+// `);
+//   } catch (error) {
+//     next(error);
+//   }
+// };
+jobsController.respondToAdminPostedJobByEmail = async (req, res, next) => {
+  try {
+    // const { id: jobPostId } = req.params;
+    // const { token, action } = req.query;
+    const { id: jobPostId } = req.params;
+
+    const { token, action } = req.method === "GET" ? req.query : req.body;
+
+    if (!mongoose.Types.ObjectId.isValid(jobPostId)) {
+      return res.status(400).send("Invalid job approval link.");
+    }
+
+    if (!token || !["accept", "deny"].includes(action)) {
+      return res.status(400).send("Invalid approval request.");
+    }
+
+    // GET requests must never change the job status.
+    // They only display a confirmation page.
+    if (req.method === "GET") {
+      const safeToken = String(token);
+      const safeAction = action === "accept" ? "accept" : "deny";
+
+      return res.status(200).send(`
+    <!DOCTYPE html>
+    <html>
+      <head>
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>Confirm Job Approval</title>
+      </head>
+
+      <body style="
+        font-family:Arial,sans-serif;
+        background:#f4f6fa;
+        padding:30px;
+      ">
+
+        <div style="
+          max-width:480px;
+          margin:50px auto;
+          padding:30px;
+          background:white;
+          border-radius:12px;
+          text-align:center;
+        ">
+
+          <h2>Confirm Your Job Response</h2>
+
+          <p>
+            You are about to ${
+              safeAction === "accept" ? "accept" : "deny"
+            } this job posting.
+          </p>
+
+          <form method="POST"
+            action="/api/v1/employer-dashboard/jobs/${jobPostId}/email-approval-response">
+
+            <input
+              type="hidden"
+              name="token"
+              value="${safeToken}"
+            />
+
+            <input
+              type="hidden"
+              name="action"
+              value="${safeAction}"
+            />
+
+            <button type="submit" style="
+              padding:13px 25px;
+              background:${safeAction === "accept" ? "#16834a" : "#dc3f3f"};
+              color:white;
+              border:0;
+              border-radius:6px;
+              cursor:pointer;
+              font-weight:700;
+            ">
+              Confirm ${safeAction === "accept" ? "Accept" : "Deny"}
+            </button>
+
+          </form>
+
+        </div>
+      </body>
+    </html>
+  `);
+    }
+
+    const tokenHash = crypto
+      .createHash("sha256")
+      .update(String(token))
+      .digest("hex");
+
+    const now = new Date();
+
+    const updateData = {
+      jobApprovalStatus: action === "accept" ? "accepted" : "ignored",
+
+      jobApprovalRespondedAt: now,
+
+      jobApprovalTokenHash: null,
+      jobApprovalTokenExpiresAt: null,
+    };
+
+    if (action === "accept") {
+      updateData.status = "Published";
+      updateData.closedAt = null;
+      updateData.closedBy = null;
+      updateData.closedByRole = null;
+    } else {
+      // updateData.status = "Draft";
+      updateData.status = "Rejected";
+    }
+
+    const updatedJobPost = await JobPost.findOneAndUpdate(
+      {
+        _id: jobPostId,
+        jobApprovalStatus: "pending",
+        jobApprovalTokenHash: tokenHash,
+        jobApprovalTokenExpiresAt: { $gt: now },
+      },
+      {
+        $set: updateData,
+      },
+      {
+        new: true,
+        runValidators: true,
+      },
+    )
+      .populate("employer", "name email contactEmail isSystemGeneratedEmail")
+      .populate("companyProfile", "companyName logo email")
+      .populate("functionalAreas", "name")
+      .populate("industry", "name")
+      .populate("role", "name")
+      .populate("skills", "name");
+
+    if (!updatedJobPost) {
+      return res.status(400).send(`
+        <!DOCTYPE html>
+        <html>
+        <head>
+          <meta name="viewport" content="width=device-width, initial-scale=1">
+          <title>Approval Link Invalid</title>
+        </head>
+        <body style="margin:0;background:#f4f6fa;font-family:Arial,sans-serif;">
+          <div style="max-width:520px;margin:100px auto;background:white;padding:35px;border-radius:12px;text-align:center;">
+            <h2 style="color:#dc3f3f;">Approval Link Invalid or Expired</h2>
+            <p>This approval link has already been used, is invalid, or has expired.</p>
+            <p>Please contact the Coimbatore Jobs HR team for assistance.</p>
+          </div>
+        </body>
+        </html>
+      `);
+    }
+
+    await ensureJobId(updatedJobPost);
+
+    if (action === "accept") {
+      notifyJobPublished(updatedJobPost, "approval");
+    } else {
+      notifyJobWithdrawal(updatedJobPost, "approval", {
+        wasPubliclyIndexable: false,
+      });
+    }
+
+    try {
+      const adminRecipients = await getAdminAlertUsers();
+
+      await sendJobApprovalAdminNotificationEmail({
+        recipients: [
+          ...new Set([...adminRecipients.emails, "hr@coimbatorejobs.in"]),
+        ],
+        companyName: updatedJobPost.companyProfile?.companyName || "N/A",
+        jobTitle: updatedJobPost.title,
+        status: action === "accept" ? "accepted" : "denied",
+        respondedAt: updatedJobPost.jobApprovalRespondedAt,
+      });
+    } catch (emailError) {
+      console.error("[JOB_APPROVAL_ADMIN_NOTIFICATION] Failed:", emailError);
+    }
+
+    // Send approval result confirmation email to employer.
+    try {
+      await sendEmployerJobApprovalResultEmail({
+        recipients: getEmployerApprovalRecipients(updatedJobPost),
+
+        employerName: updatedJobPost.employer?.name || "Employer",
+
+        companyName: updatedJobPost.companyProfile?.companyName || "N/A",
+
+        jobTitle: updatedJobPost.title,
+
+        status: action === "accept" ? "accepted" : "denied",
+      });
+    } catch (emailError) {
+      console.error("[EMPLOYER_JOB_APPROVAL_RESULT_EMAIL] Failed:", emailError);
+    }
+
+    const accepted = action === "accept";
+
+    const companyName =
+      updatedJobPost.companyProfile?.companyName || "Your Company";
+
+    const safeText = (value) =>
+      String(value ?? "-")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+
+    const detailRows = [
+      ["Job Title", updatedJobPost.title],
+      ["Company", companyName],
+      ["Location", updatedJobPost.location?.city],
+      ["Open Positions", updatedJobPost.positions?.total],
+      [
+        "Application Deadline",
+        updatedJobPost.applicationDeadline
+          ? new Date(updatedJobPost.applicationDeadline).toLocaleDateString(
+              "en-IN",
+            )
+          : "-",
+      ],
+      ["Response", accepted ? "Accepted" : "Denied"],
+    ];
+
+    const rowsHtml = detailRows
+      .map(
+        ([label, value]) => `
+          <tr>
+            <td style="padding:11px;border-bottom:1px solid #e2e8f0;color:#64748b;">
+              ${safeText(label)}
+            </td>
+            <td style="padding:11px;border-bottom:1px solid #e2e8f0;font-weight:600;">
+              ${safeText(Array.isArray(value) ? value.join(", ") : value)}
+            </td>
+          </tr>
+        `,
+      )
+      .join("");
+
+    const heading = accepted
+      ? "Job Accepted Successfully!"
+      : "Job Declined Successfully!";
+
+    const message = accepted
+      ? "Your company has successfully approved this job post. The job has been approved and published on Coimbatore Jobs."
+      : "Your company has declined this job post. The job will not be published and its status is now Rejected on Coimbatore Jobs.";
+
+    return res.status(200).send(`
+      <!DOCTYPE html>
+      <html>
+      <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>${heading}</title>
+      </head>
+
+      <body style="margin:0;background:#f4f6fa;font-family:Arial,sans-serif;color:#334155;">
+
+        <div style="max-width:650px;margin:50px auto;background:#ffffff;border-radius:14px;overflow:hidden;box-shadow:0 5px 25px rgba(0,0,0,0.08);">
+
+          <div style="background:#0f172a;color:white;padding:25px 30px;">
+            <h2 style="margin:0;">Coimbatore Jobs</h2>
+            <p style="margin:8px 0 0;color:#cbd5e1;">Employer Job Approval</p>
+          </div>
+
+          <div style="padding:30px;">
+
+            <h2 style="text-align:center;color:${accepted ? "#16834a" : "#dc3f3f"};">
+              ${heading}
+            </h2>
+
+            <p style="text-align:center;line-height:1.7;">
+              ${message}
+            </p>
+
+            <table style="width:100%;border-collapse:collapse;background:#f8fafc;margin-top:25px;">
+              <tbody>
+                ${rowsHtml}
+              </tbody>
+            </table>
+
+            <p style="text-align:center;margin-top:28px;line-height:1.6;">
+              Thank you for responding to the Coimbatore Jobs employer approval request.
+            </p>
+
+            <p style="margin-top:30px;">
+              Regards,<br>
+              <strong>Coimbatore Jobs Administration</strong>
+            </p>
+
+          </div>
+        </div>
+
+      </body>
+      </html>
+    `);
   } catch (error) {
     next(error);
   }
@@ -2949,6 +3784,15 @@ jobsController.deleteJobPost = async (req, res, next) => {
     const jobPost = await JobPost.findById(jobPostId);
     if (!jobPost) {
       throw new NotFoundError("Job post not found");
+    }
+
+    if (
+      userRole === "employer" &&
+      (jobPost.status === "Rejected" || jobPost.jobApprovalStatus === "ignored")
+    ) {
+      throw new ForbiddenError(
+        "This job was rejected by the employer. Deletion is not allowed.",
+      );
     }
 
     // Check permissions
@@ -3115,6 +3959,185 @@ jobsController.getJobsByRoleAndCity = async (req, res, next) => {
     res.json({ success: true, jobs });
   } catch (err) {
     next(err);
+  }
+};
+
+// Publish an admin-posted job when the employer does not respond
+// within the 24-hour approval period.
+jobsController.publishExpiredAdminPostedJob = async (req, res, next) => {
+  try {
+    const { id: jobPostId } = req.params;
+    const { id: adminId, role: adminRole } = req.user;
+
+    // Only HR Admin and Super Admin can publish after the timeout.
+    if (!["hr-admin", "superadmin"].includes(adminRole)) {
+      throw new ForbiddenError(
+        "Only HR Admin or Super Admin can publish this job.",
+      );
+    }
+
+    if (!mongoose.Types.ObjectId.isValid(jobPostId)) {
+      throw new BadRequestError("Invalid job post ID.");
+    }
+
+    const jobPost = await JobPost.findById(jobPostId);
+
+    if (!jobPost) {
+      throw new NotFoundError("Job post not found.");
+    }
+
+    // This action is only for admin-created jobs awaiting employer approval.
+    // if (jobPost.jobApprovalStatus !== "pending") {
+    //   throw new BadRequestError(
+    //     "This job is no longer waiting for employer approval.",
+    //   );
+    // }
+    if (
+      jobPost.status !== "Pending" ||
+      jobPost.jobApprovalStatus !== "pending"
+    ) {
+      throw new BadRequestError(
+        "This job is no longer waiting for employer approval.",
+      );
+    }
+
+    if (!jobPost.jobApprovalRequestedAt) {
+      throw new BadRequestError(
+        "Employer approval request time is unavailable.",
+      );
+    }
+
+    const requestedAt = new Date(jobPost.jobApprovalRequestedAt);
+
+    if (Number.isNaN(requestedAt.getTime())) {
+      throw new BadRequestError("Invalid employer approval request time.");
+    }
+
+    const approvalDeadline = requestedAt.getTime() + 24 * 60 * 60 * 1000;
+
+    if (Date.now() < approvalDeadline) {
+      throw new BadRequestError(
+        "The 24-hour employer approval period has not completed yet.",
+      );
+    }
+
+    const wasPubliclyIndexable = isPubliclyIndexable(jobPost);
+    const publishedAt = new Date();
+
+    // Atomic update prevents two admins from publishing the same pending job.
+    const updatedJobPost = await JobPost.findOneAndUpdate(
+      // {
+      //   _id: jobPostId,
+      //   jobApprovalStatus: "pending",
+      //   jobApprovalRequestedAt: {
+      //     $lte: new Date(approvalDeadline),
+      //   },
+      // },
+      {
+        _id: jobPostId,
+        status: "Pending",
+        jobApprovalStatus: "pending",
+        jobApprovalRequestedAt: {
+          $lte: new Date(approvalDeadline),
+        },
+      },
+      {
+        $set: {
+          status: "Published",
+          jobApprovalStatus: "admin_published",
+          jobApprovalRespondedAt: publishedAt,
+          jobApprovalRespondedBy: adminId,
+          jobApprovalTokenHash: null,
+          jobApprovalTokenExpiresAt: null,
+          closedAt: null,
+          closedBy: null,
+          closedByRole: null,
+        },
+      },
+      {
+        new: true,
+        runValidators: true,
+      },
+    )
+      // .populate("companyProfile", "companyName logo email publicPhone phone")
+      // .populate("employer", "name email")
+      // .populate("postedBy", "name role email")
+      .populate("companyProfile", "companyName logo email publicPhone phone")
+      .populate("employer", "name email contactEmail isSystemGeneratedEmail")
+      .populate("postedBy", "name role email")
+      .populate("functionalAreas", "name slug")
+      .populate("industry", "name slug")
+      .populate("role", "name slug defaultCollarCategory")
+      .populate("skills", "name");
+
+    if (!updatedJobPost) {
+      throw new BadRequestError(
+        "This job has already been handled or the approval period has not completed.",
+      );
+    }
+
+    await ensureJobId(updatedJobPost);
+
+    // // Notify Google only after the job has been published.
+    // if (isPubliclyIndexable(updatedJobPost)) {
+    //   notifyJobPublished(updatedJobPost, "approval-timeout");
+    // } else {
+    //   notifyJobWithdrawal(jobPost, "approval-timeout", {
+    //     wasPubliclyIndexable,
+    //   });
+    // }
+    // Notify Google only after the job has been published.
+    if (isPubliclyIndexable(updatedJobPost)) {
+      notifyJobPublished(updatedJobPost, "approval-timeout");
+    }
+
+    // Send notification emails to HR Admin and Super Admin.
+    try {
+      const adminRecipients = await getAdminAlertUsers();
+
+      await sendJobApprovalAdminNotificationEmail({
+        recipients: [
+          ...new Set([...adminRecipients.emails, "hr@coimbatorejobs.in"]),
+        ],
+
+        companyName: updatedJobPost.companyProfile?.companyName || "N/A",
+
+        jobTitle: updatedJobPost.title,
+
+        status: "admin_published",
+
+        respondedAt: publishedAt,
+      });
+    } catch (emailError) {
+      console.error("[ADMIN_PUBLISHED_NOTIFICATION] Failed:", emailError);
+    }
+
+    // Send confirmation email to employer.
+    try {
+      await sendEmployerJobApprovalResultEmail({
+        recipients: getEmployerApprovalRecipients(updatedJobPost),
+
+        employerName: updatedJobPost.employer?.name || "Employer",
+
+        companyName: updatedJobPost.companyProfile?.companyName || "N/A",
+
+        jobTitle: updatedJobPost.title,
+
+        status: "admin_published",
+      });
+    } catch (emailError) {
+      console.error("[EMPLOYER_ADMIN_PUBLISHED_EMAIL] Failed:", emailError);
+    }
+
+    return res.status(200).json({
+      success: true,
+      // message: "The employer did not respond within 24 hours. The job has been published by the admin.",
+      message:
+        "The employer did not respond within 24 hours. The job was manually published by the admin.",
+      jobPost: updatedJobPost,
+    });
+  } catch (error) {
+    next(error);
   }
 };
 
